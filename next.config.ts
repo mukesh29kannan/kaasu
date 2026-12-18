@@ -32,9 +32,7 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
-  distDir:
-    process.env.NEXT_DIST_DIR ||
-    (process.env.NODE_ENV === 'production' ? '.next-production' : '.next'),
+  distDir: process.env.NEXT_DIST_DIR || '.next',
   reactStrictMode: true,
   poweredByHeader: false,
   serverExternalPackages: ['@node-rs/argon2', 'mongoose'],
