@@ -1,0 +1,213 @@
+export type AccountType = 'bank' | 'cash' | 'upi' | 'wallet' | 'credit_card' | 'investment';
+
+export type TransactionType =
+  | 'expense'
+  | 'income'
+  | 'transfer'
+  | 'money_lent'
+  | 'money_borrowed'
+  | 'repayment_received'
+  | 'repayment_paid'
+  | 'emi_payment'
+  | 'adjustment';
+
+export type CategoryKind = 'expense' | 'income';
+
+export type ObligationDirection = 'lent' | 'borrowed';
+
+export type ObligationStatus = 'active' | 'partially_repaid' | 'settled' | 'overdue';
+
+export type LoanType = 'personal' | 'home' | 'vehicle' | 'education' | 'credit_card_emi' | 'other';
+
+export type InterestType = 'reducing' | 'flat' | 'unknown';
+
+export type LoanStatus = 'active' | 'closed' | 'defaulted';
+
+export type InstallmentStatus =
+  'upcoming' | 'due' | 'overdue' | 'partially_paid' | 'paid' | 'cancelled';
+
+export type ThemePreference = 'dark' | 'light' | 'system';
+
+export interface AccountDTO {
+  id: string;
+  name: string;
+  type: AccountType;
+  openingBalancePaise: number;
+  currentBalancePaise: number;
+  currency: 'INR';
+  institution?: string;
+  last4?: string;
+  isDefault: boolean;
+  isArchived: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CategoryDTO {
+  id: string;
+  name: string;
+  kind: CategoryKind;
+  color: string;
+  icon: string;
+  isSystem: boolean;
+  isArchived: boolean;
+}
+
+export interface PersonDTO {
+  id: string;
+  name: string;
+  phone?: string;
+  email?: string;
+  description?: string;
+  notes?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PersonBalanceSummary {
+  person: PersonDTO;
+  totalLentPaise: number;
+  totalBorrowedPaise: number;
+  outstandingReceivablesPaise: number;
+  outstandingPayablesPaise: number;
+  activeLendingCount: number;
+  activeBorrowingCount: number;
+}
+
+export interface TransactionDTO {
+  id: string;
+  type: TransactionType;
+  amountPaise: number;
+  date: string;
+  accountId: string;
+  accountName?: string;
+  toAccountId?: string;
+  toAccountName?: string;
+  categoryId?: string;
+  categoryName?: string;
+  categoryColor?: string;
+  personId?: string;
+  personName?: string;
+  obligationId?: string;
+  loanId?: string;
+  loanName?: string;
+  installmentId?: string;
+  principalComponentPaise?: number | null;
+  interestComponentPaise?: number | null;
+  description: string;
+  notes?: string;
+  isReversed: boolean;
+  reversedByTransactionId?: string;
+  reversesTransactionId?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ObligationDTO {
+  id: string;
+  direction: ObligationDirection;
+  personId: string;
+  personName?: string;
+  accountId: string;
+  accountName?: string;
+  originalAmountPaise: number;
+  repaidAmountPaise: number;
+  remainingAmountPaise: number;
+  date: string;
+  expectedRepaymentDate?: string;
+  status: ObligationStatus;
+  notes?: string;
+  transactionId?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface RepaymentDTO {
+  id: string;
+  obligationId: string;
+  direction: ObligationDirection;
+  personId: string;
+  personName?: string;
+  accountId: string;
+  accountName?: string;
+  amountPaise: number;
+  date: string;
+  notes?: string;
+  transactionId: string;
+  createdAt: string;
+}
+
+export interface LoanDTO {
+  id: string;
+  lender: string;
+  name: string;
+  loanType: LoanType;
+  principalPaise: number;
+  interestRatePercent?: number | null;
+  interestType: InterestType;
+  startDate: string;
+  tenureMonths?: number | null;
+  emiAmountPaise?: number | null;
+  emiDueDay?: number | null;
+  firstEmiDate?: string | null;
+  outstandingPrincipalPaise?: number | null;
+  totalPaidPaise: number;
+  notes?: string;
+  status: LoanStatus;
+  scheduleAssumptionNote?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface LoanInstallmentDTO {
+  id: string;
+  loanId: string;
+  loanName?: string;
+  lender?: string;
+  installmentNumber: number;
+  dueDate: string;
+  scheduledAmountPaise: number;
+  principalComponentPaise?: number | null;
+  interestComponentPaise?: number | null;
+  paidAmountPaise: number;
+  remainingAmountPaise: number;
+  status: InstallmentStatus;
+  paidAt?: string | null;
+}
+
+export interface DashboardSummaryDTO {
+  totalAvailableBalancePaise: number;
+  currentMonthIncomePaise: number;
+  currentMonthExpensePaise: number;
+  totalMoneyLentPaise: number;
+  totalMoneyBorrowedPaise: number;
+  outstandingReceivablesPaise: number;
+  outstandingPayablesPaise: number;
+  activeLoanCount: number;
+  monthlyEmiObligationPaise: number;
+  totalKnownLoanOutstandingPaise: number | null;
+  hasUnknownLoanPrincipal: boolean;
+  upcomingEmis: LoanInstallmentDTO[];
+  overdueEmis: LoanInstallmentDTO[];
+  overdueObligations: ObligationDTO[];
+  recentTransactions: TransactionDTO[];
+  accounts: AccountDTO[];
+  monthlySpendingByCategory: Array<{
+    categoryId: string;
+    categoryName: string;
+    color: string;
+    totalPaise: number;
+  }>;
+  monthlyTrend: Array<{
+    monthKey: string;
+    label: string;
+    incomePaise: number;
+    expensePaise: number;
+  }>;
+  systemStatus: {
+    databaseConnected: boolean;
+    sessionActive: boolean;
+    timezone: string;
+    monthLabel: string;
+  };
+}

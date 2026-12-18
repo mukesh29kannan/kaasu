@@ -1,0 +1,49 @@
+{
+  "name": "KAASU — Personal Finance",
+  "short_name": "KAASU",
+  "description": "Private personal finance manager for INR cash flow, lending, borrowing, loans, and EMI tracking.",
+  "start_url": "/home",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#0a0a0a",
+  "theme_color": "#0a0a0a",
+  "lang": "en-IN",
+  "categories": ["finance", "productivity"],
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Overview",
+      "short_name": "Home",
+      "url": "/home"
+    },
+    {
+      "name": "Transactions",
+      "short_name": "Activity",
+      "url": "/activity"
+    },
+    {
+      "name": "People Ledger",
+      "short_name": "People",
+      "url": "/people"
+    },
+    {
+      "name": "Analytics",
+      "short_name": "Insights",
+      "url": "/insights"
+    }
+  ]
+}

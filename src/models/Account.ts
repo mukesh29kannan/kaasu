@@ -1,0 +1,95 @@
+import mongoose, { Schema, type Document, type Model } from 'mongoose';
+import type { AccountType } from '@/types/finance';
+
+export interface IAccount extends Document {
+  _id: mongoose.Types.ObjectId;
+  userId: mongoose.Types.ObjectId;
+  name: string;
+  type: AccountType;
+  openingBalancePaise: number;
+  currentBalancePaise: number;
+  currency: 'INR';
+  institution?: string;
+  last4?: string;
+  isDefault: boolean;
+  isArchived: boolean;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+const AccountSchema = new Schema<IAccount>(
+  {
+    userId: {
+      type: Schema.Types.ObjectId,
+      ref: 'User',
+      required: true,
+      index: true,
+    },
+    name: {
+      type: String,
+      required: true,
+      trim: true,
+      minlength: 1,
+      maxlength: 80,
+    },
+    type: {
+      type: String,
+      enum: ['bank', 'cash', 'upi', 'wallet', 'credit_card', 'investment'],
+      required: true,
+      default: 'bank',
+    },
+    openingBalancePaise: {
+      type: Number,
+      required: true,
+      default: 0,
+      validate: {
+        validator: Number.isSafeInteger,
+        message: 'openingBalancePaise must be a safe integer',
+      },
+    },
+    currentBalancePaise: {
+      type: Number,
+      required: true,
+      default: 0,
+      validate: {
+        validator: Number.isSafeInteger,
+        message: 'currentBalancePaise must be a safe integer',
+      },
+    },
+    currency: {
+      type: String,
+      enum: ['INR'],
+      default: 'INR',
+      required: true,
+    },
+    institution: {
+      type: String,
+      trim: true,
+      maxlength: 80,
+    },
+    last4: {
+      type: String,
+      trim: true,
+      maxlength: 4,
+    },
+    isDefault: {
+      type: Boolean,
+      default: false,
+    },
+    isArchived: {
+      type: Boolean,
+      default: false,
+    },
+  },
+  { timestamps: true },
+);
+
+AccountSchema.index({ userId: 1, isArchived: 1 });
+AccountSchema.index(
+  { userId: 1, name: 1 },
+  { unique: true, partialFilterExpression: { isArchived: false } },
+);
+
+export const AccountModel: Model<IAccount> =
+  (mongoose.models.Account as Model<IAccount>) ||
+  mongoose.model<IAccount>('Account', AccountSchema);

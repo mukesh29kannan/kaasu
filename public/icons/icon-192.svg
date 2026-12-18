@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192" width="192" height="192">
+  <rect width="192" height="192" rx="38" fill="#214d3c"/>
+  <rect x="14" y="14" width="164" height="164" rx="28" fill="#171717" stroke="#b9d9ad" stroke-opacity="0.45" stroke-width="2.5"/>
+  <text x="96" y="124" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="88" font-weight="700" fill="#F5F5F0">₹</text>
+  <rect x="64" y="146" width="64" height="3.5" rx="1.75" fill="#b9d9ad"/>
+</svg>
