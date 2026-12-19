@@ -32,6 +32,7 @@ const eslintConfig = [
       'coverage/**',
       'ios/**',
       'capacitor-web/**',
+      'mobile/**',
     ],
   },
 ];

@@ -1,0 +1,444 @@
+import * as React from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  Pressable,
+  ScrollView,
+  Switch,
+  Text,
+  View,
+} from 'react-native';
+import { useRouter } from 'expo-router';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import * as FileSystem from 'expo-file-system';
+import * as Sharing from 'expo-sharing';
+import { ArrowLeft, Download, LogOut, ShieldAlert } from 'lucide-react-native';
+import { useApp } from '@/context/AppContext';
+import {
+  CredBadge,
+  CredCard,
+  CredInput,
+  EditorialHeading,
+  Kicker,
+  MoneyText,
+  NeoPopButton,
+} from '@/components/CredUI';
+import {
+  apiFetch,
+  apiFetchText,
+  ApiError,
+  getApiBaseUrl,
+  setApiBaseUrl,
+} from '@/lib/api';
+import { paiseToRupeeString, toISODateIST } from '@/lib/paise';
+import { FONTS } from '@/theme/tokens';
+import type { AccountDTO, UserSettingsDTO } from '@/types/finance';
+
+export default function SettingsScreen() {
+  const {
+    colors,
+    theme,
+    setTheme,
+    vibe,
+    setVibe,
+    showPaise,
+    setShowPaise,
+    refreshCounter,
+    triggerRefresh,
+    showToast,
+    signOut,
+    updateUserName,
+  } = useApp();
+  const router = useRouter();
+
+  const [loading, setLoading] = React.useState(true);
+  const [saving, setSaving] = React.useState(false);
+  const [exporting, setExporting] = React.useState<'csv' | 'json' | null>(null);
+  const [name, setName] = React.useState('');
+  const [budgetRupees, setBudgetRupees] = React.useState('');
+  const [serverUrl, setServerUrl] = React.useState(getApiBaseUrl());
+  const [accounts, setAccounts] = React.useState<AccountDTO[]>([]);
+
+  const load = React.useCallback(async () => {
+    try {
+      const [sRes, aRes] = await Promise.all([
+        apiFetch<UserSettingsDTO>('/api/settings'),
+        apiFetch<AccountDTO[]>('/api/accounts?includeArchived=true'),
+      ]);
+      setName(sRes.name);
+      setBudgetRupees(
+        sRes.monthlyBudgetPaise !== null && sRes.monthlyBudgetPaise !== undefined
+          ? paiseToRupeeString(sRes.monthlyBudgetPaise)
+          : '',
+      );
+      setShowPaise(sRes.showPaise);
+      setAccounts(aRes);
+    } finally {
+      setLoading(false);
+    }
+  }, [setShowPaise]);
+
+  React.useEffect(() => {
+    void load();
+  }, [load, refreshCounter]);
+
+  async function handleSaveProfile() {
+    if (name.trim().length < 2) {
+      showToast('Name must be at least 2 characters', 'danger');
+      return;
+    }
+    setSaving(true);
+    try {
+      const updated = await apiFetch<UserSettingsDTO>('/api/settings', {
+        method: 'PATCH',
+        body: JSON.stringify({
+          name: name.trim(),
+          showPaise,
+          theme,
+          monthlyBudgetRupees: budgetRupees.trim() || '',
+        }),
+      });
+      updateUserName(updated.name);
+      setShowPaise(updated.showPaise);
+      if (serverUrl.trim() && serverUrl.trim() !== getApiBaseUrl()) {
+        await setApiBaseUrl(serverUrl.trim());
+      }
+      showToast('Settings saved');
+      triggerRefresh();
+    } catch (err) {
+      showToast(err instanceof ApiError ? err.message : 'Could not save settings', 'danger');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleSetDefaultAccount(accId: string) {
+    try {
+      await apiFetch(`/api/accounts/${accId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ isDefault: true }),
+      });
+      showToast('Default account updated');
+      triggerRefresh();
+    } catch (err) {
+      showToast(err instanceof ApiError ? err.message : 'Update failed', 'danger');
+    }
+  }
+
+  async function handleToggleArchive(acc: AccountDTO) {
+    try {
+      await apiFetch(`/api/accounts/${acc.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ isArchived: !acc.isArchived }),
+      });
+      showToast(acc.isArchived ? 'Account restored' : 'Account archived');
+      triggerRefresh();
+    } catch (err) {
+      showToast(err instanceof ApiError ? err.message : 'Update failed', 'danger');
+    }
+  }
+
+  async function handleExport(format: 'csv' | 'json') {
+    setExporting(format);
+    try {
+      const content = await apiFetchText(`/api/export?format=${format}`);
+      const stamp = toISODateIST();
+      const fileUri = `${FileSystem.cacheDirectory}kaasu-export-${stamp}.${format}`;
+      await FileSystem.writeAsStringAsync(fileUri, content, {
+        encoding: FileSystem.EncodingType.UTF8,
+      });
+      if (await Sharing.isAvailableAsync()) {
+        await Sharing.shareAsync(fileUri, {
+          mimeType: format === 'csv' ? 'text/csv' : 'application/json',
+          dialogTitle: `Share Kaasu ${format.toUpperCase()} Export`,
+        });
+      } else {
+        showToast(`Saved export to ${fileUri}`);
+      }
+    } catch (err) {
+      showToast(err instanceof ApiError ? err.message : 'Export failed', 'danger');
+    } finally {
+      setExporting(null);
+    }
+  }
+
+  function handleRevokeSessions() {
+    Alert.alert(
+      'Revoke all sessions?',
+      'This signs out all web and mobile devices immediately, including this phone.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Revoke All',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await apiFetch('/api/settings/revoke-sessions', { method: 'POST' });
+              await signOut();
+            } catch (err) {
+              showToast(err instanceof ApiError ? err.message : 'Failed to revoke sessions', 'danger');
+            }
+          },
+        },
+      ],
+    );
+  }
+
+  return (
+    <SafeAreaView edges={['top']} style={{ flex: 1, backgroundColor: colors.bg }}>
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 12,
+          paddingHorizontal: 16,
+          paddingVertical: 12,
+          borderBottomWidth: 1,
+          borderBottomColor: colors.border,
+        }}
+      >
+        <Pressable
+          onPress={() => router.back()}
+          style={{
+            width: 36,
+            height: 36,
+            borderWidth: 1,
+            borderColor: colors.borderStrong,
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          <ArrowLeft size={17} color={colors.ink} />
+        </Pressable>
+        <View>
+          <Kicker>PREFERENCES & SECURITY</Kicker>
+          <EditorialHeading size={22}>Settings</EditorialHeading>
+        </View>
+      </View>
+
+      {loading ? (
+        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+          <ActivityIndicator size="small" color={colors.ink} />
+        </View>
+      ) : (
+        <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 44, gap: 18 }}>
+          {/* Profile & Budget */}
+          <CredCard accentCorners style={{ padding: 16, gap: 14 }}>
+            <Kicker>PROFILE & BUDGET</Kicker>
+            <CredInput label="Display Name" value={name} onChangeText={setName} />
+            <CredInput
+              label="Monthly Expense Budget (₹)"
+              monoTag="OPTIONAL"
+              keyboardType="decimal-pad"
+              value={budgetRupees}
+              onChangeText={setBudgetRupees}
+              placeholder="e.g. 40000"
+            />
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+              <View style={{ flex: 1, paddingRight: 12 }}>
+                <Text style={{ fontFamily: FONTS.sansSemiBold, fontSize: 14, color: colors.ink }}>
+                  Show Paise (.00)
+                </Text>
+                <Text style={{ fontFamily: FONTS.sansRegular, fontSize: 12, color: colors.inkMuted }}>
+                  Display exact decimal paise across balances.
+                </Text>
+              </View>
+              <Switch value={showPaise} onValueChange={setShowPaise} />
+            </View>
+            <NeoPopButton
+              title="Save Changes"
+              onPress={() => void handleSaveProfile()}
+              loading={saving}
+            />
+          </CredCard>
+
+          {/* Appearance & Kaasu Vibe */}
+          <CredCard style={{ padding: 16, gap: 14 }}>
+            <Kicker>APPEARANCE & VIBE</Kicker>
+            <View style={{ gap: 8 }}>
+              <Text style={{ fontFamily: FONTS.sansSemiBold, fontSize: 13, color: colors.ink }}>
+                Theme
+              </Text>
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                {(['dark', 'light'] as const).map((t) => {
+                  const active = theme === t;
+                  return (
+                    <Pressable
+                      key={t}
+                      onPress={() => setTheme(t)}
+                      style={{
+                        flex: 1,
+                        paddingVertical: 11,
+                        alignItems: 'center',
+                        borderWidth: 1,
+                        borderColor: active ? colors.ink : colors.border,
+                        backgroundColor: active ? colors.ink : colors.bg,
+                      }}
+                    >
+                      <Text
+                        style={{
+                          fontFamily: FONTS.monoBold,
+                          fontSize: 11,
+                          color: active ? colors.bg : colors.inkSecondary,
+                        }}
+                      >
+                        {t === 'dark' ? 'OBSIDIAN DARK' : 'CHALK LIGHT'}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+
+            <View style={{ gap: 8 }}>
+              <Text style={{ fontFamily: FONTS.sansSemiBold, fontSize: 13, color: colors.ink }}>
+                Kaasu Vibe
+              </Text>
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                {(['tanglish', 'classic'] as const).map((v) => {
+                  const active = vibe === v;
+                  return (
+                    <Pressable
+                      key={v}
+                      onPress={() => setVibe(v)}
+                      style={{
+                        flex: 1,
+                        paddingVertical: 11,
+                        alignItems: 'center',
+                        borderWidth: 1,
+                        borderColor: active ? colors.ink : colors.border,
+                        backgroundColor: active ? colors.ink : colors.bg,
+                      }}
+                    >
+                      <Text
+                        style={{
+                          fontFamily: FONTS.monoBold,
+                          fontSize: 11,
+                          color: active ? colors.bg : colors.inkSecondary,
+                        }}
+                      >
+                        {v === 'tanglish' ? 'TANGLISH' : 'CLASSIC'}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+          </CredCard>
+
+          {/* Accounts */}
+          <CredCard style={{ padding: 16, gap: 12 }}>
+            <Kicker>ACCOUNTS ({accounts.length})</Kicker>
+            {accounts.map((acc, idx) => (
+              <View
+                key={acc.id}
+                style={{
+                  borderTopWidth: idx === 0 ? 0 : 1,
+                  borderTopColor: colors.divider,
+                  paddingTop: idx === 0 ? 0 : 12,
+                  gap: 8,
+                }}
+              >
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <View style={{ flex: 1 }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                      <Text style={{ fontFamily: FONTS.sansSemiBold, fontSize: 14, color: colors.ink }}>
+                        {acc.name}
+                      </Text>
+                      {acc.isDefault && <CredBadge label="DEFAULT" tone="default" />}
+                      {acc.isArchived && <CredBadge label="ARCHIVED" />}
+                    </View>
+                    <Kicker>{acc.type.replace('_', ' ').toUpperCase()}</Kicker>
+                  </View>
+                  <MoneyText paise={acc.currentBalancePaise} size={14} />
+                </View>
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  {!acc.isDefault && !acc.isArchived && acc.type !== 'credit_card' && (
+                    <Pressable
+                      onPress={() => void handleSetDefaultAccount(acc.id)}
+                      style={{
+                        paddingHorizontal: 10,
+                        paddingVertical: 6,
+                        borderWidth: 1,
+                        borderColor: colors.borderStrong,
+                      }}
+                    >
+                      <Kicker color={colors.ink}>SET DEFAULT</Kicker>
+                    </Pressable>
+                  )}
+                  <Pressable
+                    onPress={() => void handleToggleArchive(acc)}
+                    style={{
+                      paddingHorizontal: 10,
+                      paddingVertical: 6,
+                      borderWidth: 1,
+                      borderColor: colors.border,
+                    }}
+                  >
+                    <Kicker>{acc.isArchived ? 'RESTORE' : 'ARCHIVE'}</Kicker>
+                  </Pressable>
+                </View>
+              </View>
+            ))}
+          </CredCard>
+
+          {/* Data Export */}
+          <CredCard style={{ padding: 16, gap: 12 }}>
+            <Kicker>EXPORT BACKUP</Kicker>
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              <NeoPopButton
+                title="Export CSV"
+                size="sm"
+                variant="secondary"
+                loading={exporting === 'csv'}
+                onPress={() => void handleExport('csv')}
+                icon={<Download size={14} color={colors.ink} />}
+                style={{ flex: 1 }}
+              />
+              <NeoPopButton
+                title="Export JSON"
+                size="sm"
+                variant="secondary"
+                loading={exporting === 'json'}
+                onPress={() => void handleExport('json')}
+                icon={<Download size={14} color={colors.ink} />}
+                style={{ flex: 1 }}
+              />
+            </View>
+          </CredCard>
+
+          {/* API Endpoint */}
+          <CredCard style={{ padding: 16, gap: 10 }}>
+            <Kicker>CLOUD SYNC SERVER</Kicker>
+            <CredInput
+              label="Kaasu API URL"
+              value={serverUrl}
+              onChangeText={setServerUrl}
+              autoCapitalize="none"
+              autoCorrect={false}
+            />
+          </CredCard>
+
+          {/* Security & Sign Out */}
+          <CredCard style={{ padding: 16, gap: 12 }}>
+            <Kicker>SESSION SECURITY</Kicker>
+            <NeoPopButton
+              title="Revoke All Sessions"
+              variant="danger"
+              size="sm"
+              onPress={handleRevokeSessions}
+              icon={<ShieldAlert size={14} color={colors.danger} />}
+            />
+            <NeoPopButton
+              title="Sign Out"
+              variant="outline"
+              size="sm"
+              onPress={() => void signOut()}
+              icon={<LogOut size={14} color={colors.ink} />}
+            />
+          </CredCard>
+        </ScrollView>
+      )}
+    </SafeAreaView>
+  );
+}

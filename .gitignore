@@ -31,3 +31,8 @@ next-env.d.ts
 .next-production/
 artifacts/
 ios/
+mobile/node_modules/
+mobile/.expo/
+mobile/ios/
+mobile/android/
+mobile/dist/

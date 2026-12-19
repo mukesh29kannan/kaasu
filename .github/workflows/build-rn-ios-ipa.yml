@@ -1,0 +1,95 @@
+name: Build Native React Native iOS IPA (Unsigned)
+
+on:
+  workflow_dispatch:
+    inputs:
+      api_base_url:
+        description: 'Kaasu Backend API URL'
+        required: false
+        default: 'https://kaasu.vercel.app'
+
+jobs:
+  build-native-ios-ipa:
+    runs-on: macos-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: mobile/package-lock.json
+
+      - name: Configure API Base URL
+        working-directory: mobile
+        env:
+          API_BASE_URL: ${{ github.event.inputs.api_base_url || 'https://kaasu.vercel.app' }}
+        run: |
+          node -e "
+            const fs = require('fs');
+            const cfg = JSON.parse(fs.readFileSync('app.json', 'utf8'));
+            cfg.expo.extra = cfg.expo.extra || {};
+            cfg.expo.extra.apiBaseUrl = process.env.API_BASE_URL.replace(/\/+$/, '');
+            fs.writeFileSync('app.json', JSON.stringify(cfg, null, 2) + '\n');
+          "
+
+      - name: Install mobile dependencies
+        working-directory: mobile
+        run: npm ci
+
+      - name: Typecheck React Native app
+        working-directory: mobile
+        run: npm run typecheck
+
+      - name: Generate native iOS Xcode project (Expo Prebuild)
+        working-directory: mobile
+        run: npx expo prebuild --platform ios --clean --no-install
+
+      - name: Install CocoaPods
+        working-directory: mobile/ios
+        run: pod install
+
+      - name: Build Unsigned Release .app for iPhone (arm64)
+        working-directory: mobile/ios
+        env:
+          CI: '1'
+          NODE_ENV: 'production'
+        run: |
+          xcodebuild \
+            -workspace Kaasu.xcworkspace \
+            -scheme Kaasu \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGN_ENTITLEMENTS="" \
+            build
+
+      - name: Package Kaasu-Native.ipa
+        working-directory: mobile/ios
+        run: |
+          APP_PATH="build/Build/Products/Release-iphoneos/Kaasu.app"
+          if [ ! -d "$APP_PATH" ]; then
+            echo "ERROR: Kaasu.app not found at $APP_PATH"
+            ls -la build/Build/Products/Release-iphoneos || true
+            exit 1
+          fi
+          rm -rf Payload Kaasu-Native.ipa
+          mkdir -p Payload
+          cp -R "$APP_PATH" Payload/Kaasu.app
+          zip -qry Kaasu-Native.ipa Payload
+          ls -lh Kaasu-Native.ipa
+
+      - name: Upload Kaasu-Native.ipa artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Kaasu-Native-unsigned-ipa
+          path: mobile/ios/Kaasu-Native.ipa
+          retention-days: 30
