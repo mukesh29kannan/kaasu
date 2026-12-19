@@ -1,5 +1,5 @@
 /* Only public, versioned assets are cached. Never financial HTML, API data, or RSC payloads. */
-const CACHE_NAME = 'kaasu-public-v5';
+const CACHE_NAME = 'kaasu-public-v6';
 const OFFLINE_URL = '/offline';
 const PUBLIC_ASSETS = [OFFLINE_URL, '/manifest.json', '/icons/icon-192.png', '/icons/icon-512.png', '/icons/apple-touch-icon.png'];
 self.addEventListener('install', event => {

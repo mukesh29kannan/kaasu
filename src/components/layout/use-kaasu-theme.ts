@@ -18,10 +18,14 @@ function applyTheme(preference: ThemePreference) {
   const root = document.documentElement;
   const resolved =
     preference === 'system' ? (matchMedia(MEDIA).matches ? 'dark' : 'light') : preference;
+  const bg = resolved === 'light' ? '#f5f5f5' : '#0a0a0a';
   root.dataset.kaasuTheme = preference;
   root.classList.toggle('dark', resolved === 'dark');
   root.classList.toggle('light', resolved === 'light');
   root.style.colorScheme = resolved;
+  root.style.backgroundColor = bg;
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute('content', bg);
 }
 
 /** Update CSS, resolved appearance and browser preference atomically, before notifying React. */

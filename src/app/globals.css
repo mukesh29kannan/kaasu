@@ -194,6 +194,31 @@
     font-family: inherit;
     letter-spacing: -0.005em;
   }
+
+  /* Normalize iOS Safari native date input sizing to match text/select fields */
+  input[type='date'] {
+    display: block;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    min-height: 2.75rem;
+    -webkit-appearance: none;
+    appearance: none;
+    box-sizing: border-box;
+    text-align: left;
+  }
+
+  @media (min-width: 640px) {
+    input[type='date'] {
+      min-height: 2.5rem;
+    }
+  }
+
+  input[type='date']::-webkit-date-and-time-value {
+    text-align: left;
+    min-height: 1.5em;
+    margin: 0;
+  }
 }
 
 @layer utilities {

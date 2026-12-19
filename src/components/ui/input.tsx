@@ -9,10 +9,16 @@ export type InputProps = React.InputHTMLAttributes<HTMLInputElement>;
 
 export const Input = React.forwardRef<HTMLInputElement, InputProps>(
   ({ className, type, ...props }, ref) => {
+    const isDate = type === 'date';
     return (
       <input
         type={type}
-        className={cn(controlBase, 'h-11 sm:h-10 px-3.5 py-2', className)}
+        className={cn(
+          controlBase,
+          'h-11 sm:h-10 px-3.5 py-2',
+          isDate && 'block w-full max-w-full appearance-none text-left leading-normal',
+          className,
+        )}
         ref={ref}
         {...props}
       />
