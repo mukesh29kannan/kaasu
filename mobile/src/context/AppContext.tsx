@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { AppState, type AppStateStatus } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Haptics from 'expo-haptics';
 import {
@@ -7,6 +8,11 @@ import {
   setAuthToken,
   setUnauthorizedHandler,
 } from '@/lib/api';
+import {
+  authenticateWithBiometrics,
+  getBiometricCapabilities,
+} from '@/lib/biometrics';
+import { clearWidgetSnapshot } from '@/lib/widget-sync';
 import { getKaasuCopy, type KaasuVibe } from '@/lib/tanglish';
 import { DARK_COLORS, LIGHT_COLORS, type KaasuColors, type ResolvedTheme } from '@/theme/tokens';
 import type { AuthUser, UserSettingsDTO } from '@/types/finance';
@@ -51,6 +57,13 @@ interface AppContextValue {
   copy: ReturnType<typeof getKaasuCopy>;
   showPaise: boolean;
   setShowPaise: (val: boolean) => void;
+  biometricAvailable: boolean;
+  biometricLabel: string;
+  biometricLockEnabled: boolean;
+  isLocked: boolean;
+  isAppObscured: boolean;
+  setBiometricLockEnabled: (enabled: boolean) => Promise<boolean>;
+  unlockVault: () => Promise<boolean>;
   refreshCounter: number;
   triggerRefresh: () => void;
   activeModal: ModalKind;
@@ -67,6 +80,7 @@ interface AppContextValue {
 
 const THEME_STORAGE_KEY = 'kaasu_theme_mode';
 const VIBE_STORAGE_KEY = 'kaasu_vibe_mode';
+const BIOMETRIC_STORAGE_KEY = 'kaasu_biometric_lock_enabled';
 
 const AppContext = React.createContext<AppContextValue | null>(null);
 
@@ -76,11 +90,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [theme, setThemeState] = React.useState<ResolvedTheme>('dark');
   const [vibe, setVibeState] = React.useState<KaasuVibe>('tanglish');
   const [showPaise, setShowPaise] = React.useState(true);
+  const [biometricAvailable, setBiometricAvailable] = React.useState(false);
+  const [biometricLabel, setBiometricLabel] = React.useState('Face ID');
+  const [biometricLockEnabled, setBiometricLockEnabledState] = React.useState(false);
+  const [isLocked, setIsLocked] = React.useState(false);
+  const [isAppObscured, setIsAppObscured] = React.useState(false);
   const [refreshCounter, setRefreshCounter] = React.useState(0);
   const [activeModal, setActiveModal] = React.useState<ModalKind>(null);
   const [modalSelection, setModalSelection] = React.useState<ModalSelection>({});
   const [toast, setToast] = React.useState<ToastMessage | null>(null);
   const toastTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const wentToBackgroundRef = React.useRef(false);
+  const promptingBiometricRef = React.useRef(false);
 
   const showToast = React.useCallback(
     (text: string, tone: 'default' | 'success' | 'danger' = 'success') => {
@@ -100,6 +121,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setUnauthorizedHandler(() => {
       setUser(null);
       setActiveModal(null);
+      setIsLocked(false);
+      setIsAppObscured(false);
+      clearWidgetSnapshot();
     });
     return () => setUnauthorizedHandler(null);
   }, []);
@@ -108,10 +132,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     let active = true;
     (async () => {
       try {
-        const [{ token }, savedTheme, savedVibe] = await Promise.all([
+        const [{ token }, savedTheme, savedVibe, savedBioLock, bioCaps] = await Promise.all([
           initApiClient(),
           AsyncStorage.getItem(THEME_STORAGE_KEY),
           AsyncStorage.getItem(VIBE_STORAGE_KEY),
+          AsyncStorage.getItem(BIOMETRIC_STORAGE_KEY),
+          getBiometricCapabilities(),
         ]);
         if (!active) return;
         if (savedTheme === 'light' || savedTheme === 'dark') {
@@ -120,6 +146,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         if (savedVibe === 'classic' || savedVibe === 'tanglish') {
           setVibeState(savedVibe);
         }
+        setBiometricAvailable(bioCaps.available);
+        setBiometricLabel(bioCaps.label);
+        const lockOn = savedBioLock === '1' && bioCaps.available;
+        setBiometricLockEnabledState(lockOn);
 
         if (token) {
           try {
@@ -129,6 +159,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             setShowPaise(settings.showPaise);
             if (!savedTheme && (settings.theme === 'light' || settings.theme === 'dark')) {
               setThemeState(settings.theme);
+            }
+            if (lockOn) {
+              setIsLocked(true);
             }
           } catch {
             await setAuthToken(null);
@@ -143,6 +176,91 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       active = false;
     };
   }, []);
+
+  // Lock on background & obscure in iOS App Switcher when Face ID Lock is enabled
+  React.useEffect(() => {
+    if (!user || !biometricLockEnabled) {
+      setIsAppObscured(false);
+      wentToBackgroundRef.current = false;
+      return;
+    }
+
+    const sub = AppState.addEventListener('change', (nextState: AppStateStatus) => {
+      if (nextState === 'background') {
+        wentToBackgroundRef.current = true;
+        setIsAppObscured(true);
+        setIsLocked(true);
+      } else if (nextState === 'inactive') {
+        // Only obscure for App Switcher if not currently presenting the Face ID prompt
+        if (!promptingBiometricRef.current) {
+          setIsAppObscured(true);
+        }
+      } else if (nextState === 'active') {
+        setIsAppObscured(false);
+        if (wentToBackgroundRef.current) {
+          wentToBackgroundRef.current = false;
+          setIsLocked(true);
+        }
+      }
+    });
+
+    return () => sub.remove();
+  }, [user, biometricLockEnabled]);
+
+  const setBiometricLockEnabled = React.useCallback(
+    async (enabled: boolean): Promise<boolean> => {
+      const caps = await getBiometricCapabilities();
+      setBiometricAvailable(caps.available);
+      setBiometricLabel(caps.label);
+
+      if (enabled) {
+        if (!caps.available) {
+          showToast(`${caps.label} is not set up on this iPhone`, 'danger');
+          return false;
+        }
+        promptingBiometricRef.current = true;
+        const ok = await authenticateWithBiometrics(`Enable ${caps.label} Lock for Kaasu`);
+        promptingBiometricRef.current = false;
+        if (!ok) {
+          showToast(`${caps.label} verification cancelled`, 'danger');
+          return false;
+        }
+        setBiometricLockEnabledState(true);
+        await AsyncStorage.setItem(BIOMETRIC_STORAGE_KEY, '1');
+        showToast(`${caps.label} Lock enabled`);
+        return true;
+      }
+
+      promptingBiometricRef.current = true;
+      const ok = await authenticateWithBiometrics(`Disable ${caps.label} Lock`);
+      promptingBiometricRef.current = false;
+      if (!ok) {
+        return false;
+      }
+      setBiometricLockEnabledState(false);
+      setIsLocked(false);
+      setIsAppObscured(false);
+      await AsyncStorage.setItem(BIOMETRIC_STORAGE_KEY, '0');
+      showToast(`${caps.label} Lock disabled`);
+      return true;
+    },
+    [showToast],
+  );
+
+  const unlockVault = React.useCallback(async (): Promise<boolean> => {
+    promptingBiometricRef.current = true;
+    try {
+      const ok = await authenticateWithBiometrics(`Unlock Kaasu with ${biometricLabel}`);
+      if (ok) {
+        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+        setIsLocked(false);
+        setIsAppObscured(false);
+      }
+      return ok;
+    } finally {
+      promptingBiometricRef.current = false;
+    }
+  }, [biometricLabel]);
 
   const setTheme = React.useCallback((mode: ResolvedTheme) => {
     setThemeState(mode);
@@ -179,6 +297,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       body: JSON.stringify({ email: email.trim().toLowerCase(), password, rememberMe: true }),
     });
     await setAuthToken(res.token);
+    setIsLocked(false);
     setUser(res.user);
     try {
       const settings = await apiFetch<UserSettingsDTO>('/api/settings');
@@ -200,6 +319,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }),
     });
     await setAuthToken(res.token);
+    setIsLocked(false);
     setUser(res.user);
     setShowPaise(true);
     setRefreshCounter((c) => c + 1);
@@ -209,6 +329,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     await setAuthToken(null);
     setUser(null);
     setActiveModal(null);
+    setIsLocked(false);
+    setIsAppObscured(false);
+    clearWidgetSnapshot();
   }, []);
 
   const updateUserName = React.useCallback((name: string) => {
@@ -232,6 +355,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         copy,
         showPaise,
         setShowPaise,
+        biometricAvailable,
+        biometricLabel,
+        biometricLockEnabled,
+        isLocked,
+        isAppObscured,
+        setBiometricLockEnabled,
+        unlockVault,
         refreshCounter,
         triggerRefresh,
         activeModal,

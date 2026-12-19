@@ -10,6 +10,7 @@ import {
   Landmark,
   Moon,
   Plus,
+  ScanFace,
   Settings,
   SlidersHorizontal,
   Sparkles,
@@ -20,7 +21,18 @@ import { CredCard, EditorialHeading, Kicker } from '@/components/CredUI';
 import { FONTS } from '@/theme/tokens';
 
 export default function MoreScreen() {
-  const { user, colors, theme, toggleTheme, vibe, setVibe, openModal } = useApp();
+  const {
+    user,
+    colors,
+    theme,
+    toggleTheme,
+    vibe,
+    setVibe,
+    biometricLabel,
+    biometricLockEnabled,
+    setBiometricLockEnabled,
+    openModal,
+  } = useApp();
   const router = useRouter();
 
   const navItems = [
@@ -188,6 +200,29 @@ export default function MoreScreen() {
               </CredCard>
             </Pressable>
           </View>
+          <Pressable onPress={() => void setBiometricLockEnabled(!biometricLockEnabled)}>
+            <CredCard
+              style={{
+                padding: 14,
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+              }}
+            >
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                <ScanFace size={18} color={biometricLockEnabled ? colors.income : colors.ink} />
+                <View>
+                  <Kicker>{biometricLabel.toUpperCase()} VAULT LOCK</Kicker>
+                  <Text style={{ fontFamily: FONTS.sansSemiBold, fontSize: 13.5, color: colors.ink, marginTop: 2 }}>
+                    {biometricLockEnabled ? 'Enabled · Protected' : 'Off · Tap to enable'}
+                  </Text>
+                </View>
+              </View>
+              <Kicker color={biometricLockEnabled ? colors.income : colors.inkMuted}>
+                {biometricLockEnabled ? 'ON' : 'OFF'}
+              </Kicker>
+            </CredCard>
+          </Pressable>
         </View>
       </ScrollView>
     </SafeAreaView>

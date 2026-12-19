@@ -31,8 +31,13 @@ import {
   setApiBaseUrl,
 } from '@/lib/api';
 import { paiseToRupeeString, toISODateIST } from '@/lib/paise';
+import {
+  getHideWidgetBalances,
+  setHideWidgetBalances,
+  syncDashboardToWidget,
+} from '@/lib/widget-sync';
 import { FONTS } from '@/theme/tokens';
-import type { AccountDTO, UserSettingsDTO } from '@/types/finance';
+import type { AccountDTO, DashboardSummaryDTO, UserSettingsDTO } from '@/types/finance';
 
 export default function SettingsScreen() {
   const {
@@ -43,6 +48,10 @@ export default function SettingsScreen() {
     setVibe,
     showPaise,
     setShowPaise,
+    biometricAvailable,
+    biometricLabel,
+    biometricLockEnabled,
+    setBiometricLockEnabled,
     refreshCounter,
     triggerRefresh,
     showToast,
@@ -58,12 +67,14 @@ export default function SettingsScreen() {
   const [budgetRupees, setBudgetRupees] = React.useState('');
   const [serverUrl, setServerUrl] = React.useState(getApiBaseUrl());
   const [accounts, setAccounts] = React.useState<AccountDTO[]>([]);
+  const [hideWidgetBalances, setHideWidgetBalancesState] = React.useState(false);
 
   const load = React.useCallback(async () => {
     try {
-      const [sRes, aRes] = await Promise.all([
+      const [sRes, aRes, widgetHidden] = await Promise.all([
         apiFetch<UserSettingsDTO>('/api/settings'),
         apiFetch<AccountDTO[]>('/api/accounts?includeArchived=true'),
+        getHideWidgetBalances(),
       ]);
       setName(sRes.name);
       setBudgetRupees(
@@ -73,10 +84,23 @@ export default function SettingsScreen() {
       );
       setShowPaise(sRes.showPaise);
       setAccounts(aRes);
+      setHideWidgetBalancesState(widgetHidden);
     } finally {
       setLoading(false);
     }
   }, [setShowPaise]);
+
+  async function handleToggleWidgetPrivacy(next: boolean) {
+    setHideWidgetBalancesState(next);
+    await setHideWidgetBalances(next);
+    try {
+      const summary = await apiFetch<DashboardSummaryDTO>('/api/dashboard');
+      await syncDashboardToWidget(summary, showPaise);
+    } catch {
+      // Non-blocking
+    }
+    showToast(next ? 'Widget balances masked' : 'Widget balances visible');
+  }
 
   React.useEffect(() => {
     void load();
@@ -250,6 +274,51 @@ export default function SettingsScreen() {
               onPress={() => void handleSaveProfile()}
               loading={saving}
             />
+          </CredCard>
+
+          {/* Biometric Lock & iOS Widgets */}
+          <CredCard accentCorners style={{ padding: 16, gap: 14 }}>
+            <Kicker>SECURITY & iOS WIDGETS</Kicker>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+              <View style={{ flex: 1, paddingRight: 12 }}>
+                <Text style={{ fontFamily: FONTS.sansSemiBold, fontSize: 14, color: colors.ink }}>
+                  {biometricLabel} Vault Lock
+                </Text>
+                <Text style={{ fontFamily: FONTS.sansRegular, fontSize: 12, color: colors.inkMuted }}>
+                  {biometricAvailable
+                    ? `Require ${biometricLabel} when reopening Kaasu and shield balances in App Switcher.`
+                    : `Set up ${biometricLabel} in iOS Settings to enable biometric lock.`}
+                </Text>
+              </View>
+              <Switch
+                value={biometricLockEnabled}
+                onValueChange={(next) => void setBiometricLockEnabled(next)}
+              />
+            </View>
+
+            <View
+              style={{
+                borderTopWidth: 1,
+                borderTopColor: colors.divider,
+                paddingTop: 12,
+                flexDirection: 'row',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+              }}
+            >
+              <View style={{ flex: 1, paddingRight: 12 }}>
+                <Text style={{ fontFamily: FONTS.sansSemiBold, fontSize: 14, color: colors.ink }}>
+                  Hide Widget Balances
+                </Text>
+                <Text style={{ fontFamily: FONTS.sansRegular, fontSize: 12, color: colors.inkMuted }}>
+                  Mask ₹ amounts on Home Screen & Lock Screen widgets as ₹••••••.
+                </Text>
+              </View>
+              <Switch
+                value={hideWidgetBalances}
+                onValueChange={(next) => void handleToggleWidgetPrivacy(next)}
+              />
+            </View>
           </CredCard>
 
           {/* Appearance & Kaasu Vibe */}

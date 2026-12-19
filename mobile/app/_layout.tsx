@@ -19,6 +19,7 @@ import {
 import { AppProvider, useApp } from '@/context/AppContext';
 import { ToastOverlay } from '@/components/CredUI';
 import { QuickActionModals } from '@/components/QuickActionModals';
+import { VaultLockOverlay } from '@/components/VaultLockOverlay';
 
 void SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -78,6 +79,7 @@ function RootNavigator({ fontsReady }: { fontsReady: boolean }) {
         <Stack.Screen name="settings" options={{ headerShown: false }} />
       </Stack>
       <QuickActionModals />
+      <VaultLockOverlay />
       <ToastOverlay />
     </View>
   );

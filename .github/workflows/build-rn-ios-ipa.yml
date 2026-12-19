@@ -93,6 +93,8 @@ jobs:
             ls -la build/Build/Products/Release-iphoneos || true
             exit 1
           fi
+          echo "Embedded PlugIns (WidgetKit extensions):"
+          ls -la "$APP_PATH/PlugIns" || true
           rm -rf Payload Kaasu-Native.ipa
           mkdir -p Payload
           cp -R "$APP_PATH" Payload/Kaasu.app

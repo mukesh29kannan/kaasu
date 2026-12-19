@@ -40,6 +40,7 @@ import {
   getNextCardDueInfo,
 } from '@/lib/paise';
 import { getGreeting, getVaultMoodLine, getVaultTier } from '@/lib/tanglish';
+import { syncDashboardToWidget } from '@/lib/widget-sync';
 import { FONTS } from '@/theme/tokens';
 import type { DashboardSummaryDTO } from '@/types/finance';
 
@@ -51,6 +52,7 @@ export default function HomeScreen() {
     toggleTheme,
     vibe,
     copy,
+    showPaise,
     refreshCounter,
     openModal,
   } = useApp();
@@ -66,13 +68,14 @@ export default function HomeScreen() {
     try {
       const summary = await apiFetch<DashboardSummaryDTO>('/api/dashboard');
       setData(summary);
+      void syncDashboardToWidget(summary, showPaise);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load dashboard.');
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, []);
+  }, [showPaise]);
 
   React.useEffect(() => {
     void load(false);

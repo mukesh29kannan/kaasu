@@ -17,10 +17,16 @@
       "supportsTablet": false,
       "bundleIdentifier": "in.kaasu.native",
       "backgroundColor": "#0A0A0A",
+      "entitlements": {
+        "com.apple.security.application-groups": [
+          "group.in.kaasu.native"
+        ]
+      },
       "infoPlist": {
         "UIStatusBarStyle": "UIStatusBarStyleLightContent",
         "UIViewControllerBasedStatusBarAppearance": false,
-        "ITSAppUsesNonExemptEncryption": false
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSFaceIDUsageDescription": "Unlock your Kaasu financial vault with Face ID."
       }
     },
     "android": {
@@ -35,6 +41,12 @@
       "expo-secure-store",
       "expo-font",
       "expo-asset",
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Unlock your Kaasu financial vault with Face ID."
+        }
+      ],
       "./plugins/withFmtFix",
       [
         "expo-splash-screen",
@@ -43,7 +55,8 @@
           "image": "./assets/splash.png",
           "imageWidth": 260
         }
-      ]
+      ],
+      "@bacons/apple-targets"
     ],
     "experiments": {
       "typedRoutes": true
