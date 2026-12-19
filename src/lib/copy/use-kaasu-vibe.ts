@@ -5,17 +5,18 @@ import { getKaasuCopy, type KaasuVibe } from './tanglish';
 
 const STORAGE_KEY = 'kaasu:vibe';
 const EVENT = 'kaasu:vibechange';
+const DEFAULT_VIBE: KaasuVibe = 'classic';
 
 function normalizeVibe(value: string | null | undefined): KaasuVibe {
-  return value === 'classic' ? 'classic' : 'tanglish';
+  return value === 'tanglish' ? 'tanglish' : DEFAULT_VIBE;
 }
 
 export function getStoredVibe(): KaasuVibe {
-  if (typeof window === 'undefined') return 'tanglish';
+  if (typeof window === 'undefined') return DEFAULT_VIBE;
   try {
     return normalizeVibe(localStorage.getItem(STORAGE_KEY));
   } catch {
-    return 'tanglish';
+    return DEFAULT_VIBE;
   }
 }
 
@@ -40,7 +41,7 @@ function subscribe(notify: () => void) {
   };
 }
 
-const getServerSnapshot = (): KaasuVibe => 'tanglish';
+const getServerSnapshot = (): KaasuVibe => DEFAULT_VIBE;
 
 export function useKaasuVibe() {
   const vibe = useSyncExternalStore(subscribe, getStoredVibe, getServerSnapshot);

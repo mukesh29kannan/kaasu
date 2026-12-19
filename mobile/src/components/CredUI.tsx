@@ -323,11 +323,14 @@ export function CredBadge({
         borderWidth: 1,
         borderColor: map.border,
         paddingHorizontal: 7,
-        paddingVertical: 2,
+        paddingVertical: 3,
         alignSelf: 'flex-start',
+        maxWidth: '100%',
       }}
     >
       <Text
+        numberOfLines={1}
+        ellipsizeMode="tail"
         style={{
           fontFamily: FONTS.monoBold,
           fontSize: 9.5,

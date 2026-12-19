@@ -26,7 +26,10 @@
         "UIStatusBarStyle": "UIStatusBarStyleLightContent",
         "UIViewControllerBasedStatusBarAppearance": false,
         "ITSAppUsesNonExemptEncryption": false,
-        "NSFaceIDUsageDescription": "Unlock your Kaasu financial vault with Face ID."
+        "NSFaceIDUsageDescription": "Unlock your Kaasu financial vault with Face ID.",
+        "ALTAppGroups": [
+          "group.in.kaasu.native"
+        ]
       }
     },
     "android": {

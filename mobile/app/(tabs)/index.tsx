@@ -185,9 +185,12 @@ export default function HomeScreen() {
           {/* KAASU VAULT MONOLITH */}
           {data && (
             <CredCard accentCorners style={{ padding: 20, gap: 16 }}>
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+              <View style={{ gap: 8 }}>
                 <Kicker>KAASU VAULT · LIQUID BALANCE</Kicker>
-                <CredBadge label={getVaultTier(data.totalAvailableBalancePaise)} />
+                <CredBadge
+                  label={getVaultTier(data.totalAvailableBalancePaise)}
+                  tone={data.totalAvailableBalancePaise < 0 ? 'danger' : 'muted'}
+                />
               </View>
 
               <View style={{ gap: 6 }}>

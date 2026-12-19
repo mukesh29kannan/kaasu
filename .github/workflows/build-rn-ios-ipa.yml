@@ -98,6 +98,48 @@ jobs:
           rm -rf Payload Kaasu-Native.ipa
           mkdir -p Payload
           cp -R "$APP_PATH" Payload/Kaasu.app
+
+          # Embed App Group entitlements via ad-hoc codesign so sideloaders (AltStore,
+          # SideStore, Sideloadly, ESign, Feather, TrollStore) preserve & map the shared
+          # App Group container between Kaasu.app and KaasuWidget.appex.
+          FALLBACK_ENTITLEMENTS="/tmp/kaasu-app-group.entitlements"
+          cat > "$FALLBACK_ENTITLEMENTS" <<'EOF'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>com.apple.security.application-groups</key>
+            <array>
+              <string>group.in.kaasu.native</string>
+            </array>
+          </dict>
+          </plist>
+          EOF
+
+          APP_ENTITLEMENTS="Kaasu/Kaasu.entitlements"
+          if [ ! -f "$APP_ENTITLEMENTS" ]; then
+            APP_ENTITLEMENTS="$FALLBACK_ENTITLEMENTS"
+          fi
+
+          WIDGET_ENTITLEMENTS=$(find .. -maxdepth 4 -name "*Widget*.entitlements" -o -name "generated.entitlements" | head -n 1 || true)
+          if [ -z "$WIDGET_ENTITLEMENTS" ] || [ ! -f "$WIDGET_ENTITLEMENTS" ]; then
+            WIDGET_ENTITLEMENTS="$FALLBACK_ENTITLEMENTS"
+          fi
+
+          if [ -d "Payload/Kaasu.app/PlugIns" ]; then
+            for APPEX in Payload/Kaasu.app/PlugIns/*.appex; do
+              if [ -d "$APPEX" ]; then
+                echo "Ad-hoc signing widget extension with entitlements ($WIDGET_ENTITLEMENTS): $APPEX"
+                codesign --force --sign - --entitlements "$WIDGET_ENTITLEMENTS" "$APPEX"
+                codesign -d --entitlements :- "$APPEX" || true
+              fi
+            done
+          fi
+
+          echo "Ad-hoc signing main app with entitlements ($APP_ENTITLEMENTS): Payload/Kaasu.app"
+          codesign --force --sign - --entitlements "$APP_ENTITLEMENTS" Payload/Kaasu.app
+          codesign -d --entitlements :- Payload/Kaasu.app || true
+
           zip -qry Kaasu-Native.ipa Payload
           ls -lh Kaasu-Native.ipa
 

@@ -364,7 +364,7 @@ export default function SettingsScreen() {
                 Kaasu Vibe
               </Text>
               <View style={{ flexDirection: 'row', gap: 8 }}>
-                {(['tanglish', 'classic'] as const).map((v) => {
+                {(['classic', 'tanglish'] as const).map((v) => {
                   const active = vibe === v;
                   return (
                     <Pressable
@@ -386,7 +386,7 @@ export default function SettingsScreen() {
                           color: active ? colors.bg : colors.inkSecondary,
                         }}
                       >
-                        {v === 'tanglish' ? 'TANGLISH' : 'CLASSIC'}
+                        {v === 'classic' ? 'CLASSIC' : 'TANGLISH'}
                       </Text>
                     </Pressable>
                   );

@@ -37,35 +37,126 @@ struct KaasuSnapshot: Codable {
 enum KaasuWidgetStore {
     private static let snapshotKey = "kaasu_widget_snapshot"
 
+    private static func provisionedAppGroups() -> [String] {
+        guard let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),
+              let fileData = try? Data(contentsOf: url) else {
+            return []
+        }
+
+        let startMarker = Data("<plist".utf8)
+        let endMarker = Data("</plist>".utf8)
+        guard let startRange = fileData.range(of: startMarker),
+              let endRange = fileData.range(of: endMarker),
+              endRange.upperBound > startRange.lowerBound else {
+            return []
+        }
+
+        let plistData = fileData.subdata(in: startRange.lowerBound..<endRange.upperBound)
+        guard let plist = try? PropertyListSerialization.propertyList(
+            from: plistData,
+            options: [],
+            format: nil
+        ) as? [String: Any],
+              let entitlements = plist["Entitlements"] as? [String: Any] else {
+            return []
+        }
+
+        if let groups = entitlements["com.apple.security.application-groups"] as? [String] {
+            return groups
+        }
+        if let single = entitlements["com.apple.security.application-groups"] as? String {
+            return [single]
+        }
+        return []
+    }
+
+    private static func infoPlistAppGroups() -> [String] {
+        if let groups = Bundle.main.object(forInfoDictionaryKey: "ALTAppGroups") as? [String] {
+            return groups
+        }
+        if let single = Bundle.main.object(forInfoDictionaryKey: "ALTAppGroups") as? String {
+            return [single]
+        }
+        return []
+    }
+
     private static var candidateSuites: [String] {
-        var suites: [String] = []
+        var ordered: [String] = []
+        func appendUnique(_ suite: String) {
+            let trimmed = suite.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty && !ordered.contains(trimmed) {
+                ordered.append(trimmed)
+            }
+        }
+
+        // 1. Exact runtime App Groups from embedded.mobileprovision
+        for group in provisionedAppGroups() {
+            appendUnique(group)
+        }
+
+        // 2. AltStore / SideStore remapped App Groups from Info.plist
+        for group in infoPlistAppGroups() {
+            appendUnique(group)
+        }
+
+        // 3. Derived from widget bundle ID (handles both ".KaasuWidget" suffix and ".KaasuWidget.<TEAMID>")
         if let widgetBundleId = Bundle.main.bundleIdentifier {
-            let suffix = ".KaasuWidget"
-            let baseId = widgetBundleId.hasSuffix(suffix)
-                ? String(widgetBundleId.dropLast(suffix.count))
-                : widgetBundleId
-            suites.append("group.\(baseId)")
+            if widgetBundleId.contains(".KaasuWidget") {
+                let hostId = widgetBundleId.replacingOccurrences(of: ".KaasuWidget", with: "")
+                appendUnique("group.\(hostId)")
+            }
+            let parts = widgetBundleId.split(separator: ".")
+            if parts.count > 2 {
+                let parentId = parts.dropLast().joined(separator: ".")
+                appendUnique("group.\(parentId)")
+            }
+            appendUnique("group.\(widgetBundleId)")
         }
-        if !suites.contains("group.in.kaasu.native") {
-            suites.append("group.in.kaasu.native")
+
+        // 4. Default App Group fallback
+        appendUnique("group.in.kaasu.native")
+
+        // Prioritize suites whose shared container actually exists on this device
+        let accessible = ordered.filter {
+            FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: $0) != nil
         }
-        return suites
+        let remaining = ordered.filter { !accessible.contains($0) }
+        return accessible + remaining
+    }
+
+    private static func decodeSnapshot(from defaults: UserDefaults) -> KaasuSnapshot? {
+        if let rawString = defaults.string(forKey: snapshotKey),
+           let data = rawString.data(using: .utf8),
+           let decoded = try? JSONDecoder().decode(KaasuSnapshot.self, from: data) {
+            return decoded
+        }
+        if let rawData = defaults.data(forKey: snapshotKey),
+           let decoded = try? JSONDecoder().decode(KaasuSnapshot.self, from: rawData) {
+            return decoded
+        }
+        if let rawObject = defaults.object(forKey: snapshotKey),
+           JSONSerialization.isValidJSONObject(rawObject),
+           let jsonData = try? JSONSerialization.data(withJSONObject: rawObject),
+           let decoded = try? JSONDecoder().decode(KaasuSnapshot.self, from: jsonData) {
+            return decoded
+        }
+        return nil
     }
 
     static func loadSnapshot() -> KaasuSnapshot {
+        var fallback: KaasuSnapshot?
         for suite in candidateSuites {
             guard let defaults = UserDefaults(suiteName: suite) else { continue }
-            if let rawString = defaults.string(forKey: snapshotKey),
-               let data = rawString.data(using: .utf8),
-               let decoded = try? JSONDecoder().decode(KaasuSnapshot.self, from: data) {
-                return decoded
-            }
-            if let rawData = defaults.data(forKey: snapshotKey),
-               let decoded = try? JSONDecoder().decode(KaasuSnapshot.self, from: rawData) {
-                return decoded
+            if let decoded = decodeSnapshot(from: defaults) {
+                if decoded.isSignedIn {
+                    return decoded
+                }
+                if fallback == nil {
+                    fallback = decoded
+                }
             }
         }
-        return .empty
+        return fallback ?? .empty
     }
 }
 

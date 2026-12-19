@@ -12,10 +12,10 @@ import {
   authenticateWithBiometrics,
   getBiometricCapabilities,
 } from '@/lib/biometrics';
-import { clearWidgetSnapshot } from '@/lib/widget-sync';
+import { clearWidgetSnapshot, syncDashboardToWidget } from '@/lib/widget-sync';
 import { getKaasuCopy, type KaasuVibe } from '@/lib/tanglish';
 import { DARK_COLORS, LIGHT_COLORS, type KaasuColors, type ResolvedTheme } from '@/theme/tokens';
-import type { AuthUser, UserSettingsDTO } from '@/types/finance';
+import type { AuthUser, DashboardSummaryDTO, UserSettingsDTO } from '@/types/finance';
 
 export type ModalKind =
   | 'expense'
@@ -88,7 +88,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = React.useState<AuthUser | null>(null);
   const [initializing, setInitializing] = React.useState(true);
   const [theme, setThemeState] = React.useState<ResolvedTheme>('dark');
-  const [vibe, setVibeState] = React.useState<KaasuVibe>('tanglish');
+  const [vibe, setVibeState] = React.useState<KaasuVibe>('classic');
   const [showPaise, setShowPaise] = React.useState(true);
   const [biometricAvailable, setBiometricAvailable] = React.useState(false);
   const [biometricLabel, setBiometricLabel] = React.useState('Face ID');
@@ -163,6 +163,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             if (lockOn) {
               setIsLocked(true);
             }
+            void apiFetch<DashboardSummaryDTO>('/api/dashboard')
+              .then((summary) => syncDashboardToWidget(summary, settings.showPaise))
+              .catch(() => {});
           } catch {
             await setAuthToken(null);
             if (active) setUser(null);
@@ -299,12 +302,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     await setAuthToken(res.token);
     setIsLocked(false);
     setUser(res.user);
+    let nextShowPaise = true;
     try {
       const settings = await apiFetch<UserSettingsDTO>('/api/settings');
+      nextShowPaise = settings.showPaise;
       setShowPaise(settings.showPaise);
     } catch {
       // Non-blocking
     }
+    void apiFetch<DashboardSummaryDTO>('/api/dashboard')
+      .then((summary) => syncDashboardToWidget(summary, nextShowPaise))
+      .catch(() => {});
     setRefreshCounter((c) => c + 1);
   }, []);
 
@@ -322,6 +330,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setIsLocked(false);
     setUser(res.user);
     setShowPaise(true);
+    void apiFetch<DashboardSummaryDTO>('/api/dashboard')
+      .then((summary) => syncDashboardToWidget(summary, true))
+      .catch(() => {});
     setRefreshCounter((c) => c + 1);
   }, []);
 

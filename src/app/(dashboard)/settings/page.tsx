@@ -313,8 +313,8 @@ export default function SettingsPage() {
               >
                 {(
                   [
-                    { id: 'tanglish', label: 'Tanglish' },
                     { id: 'classic', label: 'Classic' },
+                    { id: 'tanglish', label: 'Tanglish' },
                   ] as const
                 ).map((opt) => (
                   <button

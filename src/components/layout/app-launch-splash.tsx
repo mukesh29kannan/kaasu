@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import { useKaasuVibe } from '@/lib/copy/use-kaasu-vibe';
 
 /**
  * Seamless native-feeling launch splash for installed iOS/Android Home Screen PWAs.
@@ -8,6 +9,7 @@ import * as React from 'react';
  * so cold Home Screen opens transition smoothly from the OS startup image into the app.
  */
 export function AppLaunchSplash() {
+  const { vibe } = useKaasuVibe();
   const [dismissed, setDismissed] = React.useState(false);
 
   React.useEffect(() => {
@@ -83,7 +85,7 @@ export function AppLaunchSplash() {
         </div>
       </div>
       <p className="font-mono text-[10px] font-bold uppercase tracking-[0.26em] text-foreground-muted">
-        KAASU · UNNODA KANAKKU
+        {vibe === 'tanglish' ? 'KAASU · UNNODA KANAKKU' : 'KAASU · PERSONAL LEDGER'}
       </p>
     </div>
   );
