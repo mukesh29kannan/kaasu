@@ -34,6 +34,8 @@
       "expo-router",
       "expo-secure-store",
       "expo-font",
+      "expo-asset",
+      "./plugins/withFmtFix",
       [
         "expo-splash-screen",
         {
@@ -41,8 +43,7 @@
           "image": "./assets/splash.png",
           "imageWidth": 260
         }
-      ],
-      "expo-asset"
+      ]
     ],
     "experiments": {
       "typedRoutes": true
