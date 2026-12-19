@@ -10,7 +10,9 @@ import { FieldLabel, Input, Select, Textarea } from '@/components/ui/input';
 import { KAASU_SPRING } from '@/lib/motion';
 import { useQuickActions } from './quick-action-context';
 import { apiFetch, createIdempotencyKey, readCachedGet } from '@/lib/api/client';
-import { formatPaise, paiseToRupeeString } from '@/lib/money/paise';
+import { formatPaise, paiseToRupeeString, parseRupeesToPaise } from '@/lib/money/paise';
+import { getCreditCardOutstandingPaise } from '@/lib/money/accounting';
+import { useKaasuVibe } from '@/lib/copy/use-kaasu-vibe';
 import { toISODateIST } from '@/lib/utils/date';
 import type { AccountDTO, CategoryDTO, ObligationDTO, PersonBalanceSummary } from '@/types/finance';
 
@@ -20,11 +22,15 @@ const useIsomorphicLayoutEffect =
 export function QuickActionModals() {
   const { activeAction, actionSelection, closeAction, triggerRefresh, openAction } =
     useQuickActions();
+  const { copy } = useKaasuVibe();
   const [accounts, setAccounts] = React.useState<AccountDTO[]>([]);
   const [categories, setCategories] = React.useState<CategoryDTO[]>([]);
   const [people, setPeople] = React.useState<PersonBalanceSummary[]>([]);
   const [obligations, setObligations] = React.useState<ObligationDTO[]>([]);
   const [selectedAccountId, setSelectedAccountId] = React.useState('');
+  const [selectedCardId, setSelectedCardId] = React.useState('');
+  const [billAmount, setBillAmount] = React.useState('');
+  const [accountModalType, setAccountModalType] = React.useState('bank');
   const [lookupError, setLookupError] = React.useState(false);
   const [loadingLookups, setLoadingLookups] = React.useState(false);
   const [submitting, setSubmitting] = React.useState(false);
@@ -42,7 +48,8 @@ export function QuickActionModals() {
       activeAction === 'adjustment' ||
       activeAction === 'lend' ||
       activeAction === 'borrow' ||
-      activeAction === 'repayment';
+      activeAction === 'repayment' ||
+      activeAction === 'card_bill';
     const needsCategories =
       activeAction === 'expense' ||
       activeAction === 'income' ||
@@ -53,6 +60,9 @@ export function QuickActionModals() {
 
     setSelectedObId(actionSelection.obligationId || '');
     setRepayAmount('');
+    setSelectedCardId(actionSelection.cardId || '');
+    setBillAmount('');
+    setAccountModalType('bank');
     setLookupError(false);
 
     if (!needsAccounts && !needsCategories && !needsPeople && !needsObligations) {
@@ -186,7 +196,24 @@ export function QuickActionModals() {
           notes: String(form.get('notes') || ''),
         }),
       });
-      toast.success('Transaction recorded');
+      let savedPaise = 0;
+      try {
+        savedPaise = parseRupeesToPaise(String(form.get('amountRupees') || '0'), {
+          allowNegative: true,
+          allowZero: true,
+        });
+      } catch {
+        // Fallback to standard toast
+      }
+      toast.success(
+        type === 'expense'
+          ? copy.toasts.expenseSaved(Math.abs(savedPaise))
+          : type === 'income'
+            ? copy.toasts.incomeSaved
+            : type === 'transfer'
+              ? copy.toasts.transferSaved
+              : copy.toasts.adjustmentSaved,
+      );
       triggerRefresh();
       closeAction();
     } catch (err) {
@@ -212,7 +239,7 @@ export function QuickActionModals() {
           notes: String(form.get('notes') || ''),
         }),
       });
-      toast.success('Person added to ledger');
+      toast.success(copy.toasts.personAdded);
       triggerRefresh();
       closeAction();
     } catch (err) {
@@ -243,7 +270,7 @@ export function QuickActionModals() {
           notes: String(form.get('notes') || ''),
         }),
       });
-      toast.success(direction === 'lent' ? 'Lending record created' : 'Borrowing record created');
+      toast.success(direction === 'lent' ? copy.toasts.lendSaved : copy.toasts.borrowSaved);
       triggerRefresh();
       closeAction();
     } catch (err) {
@@ -284,7 +311,11 @@ export function QuickActionModals() {
           notes: String(form.get('notes') || ''),
         }),
       });
-      toast.success('Repayment recorded & balances updated');
+      toast.success(
+        selectedOb?.direction === 'borrowed'
+          ? copy.toasts.repaymentPaid
+          : copy.toasts.repaymentReceived,
+      );
       triggerRefresh();
       closeAction();
     } catch (err) {
@@ -330,24 +361,114 @@ export function QuickActionModals() {
   const handleAccountSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const form = new FormData(e.currentTarget);
+    const type = String(form.get('type') || 'bank');
+    const rawOpening = String(form.get('openingBalanceRupees') || '0').trim() || '0';
     setSubmitting(true);
     try {
       await apiFetch('/api/accounts', {
         method: 'POST',
         body: JSON.stringify({
           name: String(form.get('name') || ''),
-          type: String(form.get('type') || 'bank'),
-          openingBalanceRupees: String(form.get('openingBalanceRupees') || '0'),
+          type,
+          openingBalanceRupees: rawOpening,
           institution: String(form.get('institution') || ''),
           last4: String(form.get('last4') || ''),
+          creditLimitRupees:
+            type === 'credit_card'
+              ? String(form.get('creditLimitRupees') || '').trim() || null
+              : null,
+          billingDay:
+            type === 'credit_card' ? String(form.get('billingDay') || '').trim() || null : null,
+          dueDay: type === 'credit_card' ? String(form.get('dueDay') || '').trim() || null : null,
           isDefault: form.get('isDefault') === 'on',
         }),
       });
-      toast.success('Account added');
+      toast.success(type === 'credit_card' ? copy.toasts.cardAdded : copy.toasts.accountAdded);
       triggerRefresh();
       closeAction();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to create account');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  // --- Credit Card Submit ---
+  const handleCreditCardSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const form = new FormData(e.currentTarget);
+    const rawUnpaid = String(form.get('currentBillDueRupees') || '0')
+      .trim()
+      .replace(/^₹/, '')
+      .replace(/,/g, '');
+    const numericUnpaid = rawUnpaid.replace(/^-/, '');
+    const openingBalanceRupees =
+      !numericUnpaid || /^0+(?:\.0+)?$/.test(numericUnpaid) ? '0' : `-${numericUnpaid}`;
+
+    setSubmitting(true);
+    try {
+      await apiFetch('/api/accounts', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: String(form.get('name') || ''),
+          type: 'credit_card',
+          openingBalanceRupees,
+          institution: String(form.get('institution') || ''),
+          last4: String(form.get('last4') || ''),
+          creditLimitRupees: String(form.get('creditLimitRupees') || '').trim() || null,
+          billingDay: String(form.get('billingDay') || '').trim() || null,
+          dueDay: String(form.get('dueDay') || '').trim() || null,
+          isDefault: false,
+        }),
+      });
+      toast.success(copy.toasts.cardAdded);
+      triggerRefresh();
+      closeAction();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to add credit card');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  // --- Credit Card Bill Payment Submit (Atomic transfer: liquid account -> credit card) ---
+  const creditCards = accounts.filter((a) => a.type === 'credit_card');
+  const liquidAccounts = accounts.filter((a) => a.type !== 'credit_card');
+  const effectiveCard = creditCards.find((c) => c.id === selectedCardId) || creditCards[0] || null;
+  const effectiveCardDuePaise = effectiveCard
+    ? getCreditCardOutstandingPaise(effectiveCard.currentBalancePaise)
+    : 0;
+  const defaultLiquidAccountId =
+    liquidAccounts.find((a) => a.isDefault)?.id || liquidAccounts[0]?.id || '';
+
+  const handleCardBillSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const form = new FormData(e.currentTarget);
+    const cardId = String(form.get('cardId') || effectiveCard?.id || '');
+    const fromAccountId = String(form.get('fromAccountId') || '');
+    const cardObj = creditCards.find((c) => c.id === cardId);
+    const amountRupees = billAmount || String(form.get('amountRupees') || '');
+
+    setSubmitting(true);
+    try {
+      await apiFetch('/api/transactions', {
+        method: 'POST',
+        idempotencyKey: createIdempotencyKey(),
+        body: JSON.stringify({
+          type: 'transfer',
+          amountRupees,
+          date: String(form.get('date') || today),
+          accountId: fromAccountId,
+          toAccountId: cardId,
+          description: cardObj ? `Card bill payment — ${cardObj.name}` : 'Credit card bill payment',
+          notes: String(form.get('notes') || ''),
+        }),
+      });
+      toast.success(copy.toasts.cardBillPaid);
+      triggerRefresh();
+      closeAction();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to record bill payment');
     } finally {
       setSubmitting(false);
     }
@@ -471,9 +592,9 @@ export function QuickActionModals() {
                   name="description"
                   placeholder={
                     txTab === 'expense'
-                      ? 'Coffee, metro, rent...'
+                      ? copy.modals.expensePlaceholder
                       : txTab === 'income'
-                        ? 'Salary, invoice...'
+                        ? copy.modals.incomePlaceholder
                         : txTab === 'adjustment'
                           ? 'Balance correction'
                           : 'Transfer to savings...'
@@ -709,7 +830,11 @@ export function QuickActionModals() {
 
               <div>
                 <FieldLabel htmlFor="ob-notes">Notes</FieldLabel>
-                <Textarea id="ob-notes" name="notes" placeholder="Purpose or terms..." />
+                <Textarea
+                  id="ob-notes"
+                  name="notes"
+                  placeholder={copy.modals.lendNotesPlaceholder}
+                />
               </div>
 
               <div className="flex justify-end gap-2 pt-2">
@@ -978,13 +1103,25 @@ export function QuickActionModals() {
                 <FieldLabel htmlFor="ac-name" requiredMark>
                   Account Name
                 </FieldLabel>
-                <Input id="ac-name" name="name" placeholder="HDFC Savings" required />
+                <Input
+                  id="ac-name"
+                  name="name"
+                  placeholder={
+                    accountModalType === 'credit_card' ? 'HDFC Millennia' : 'HDFC Savings'
+                  }
+                  required
+                />
               </div>
               <div>
                 <FieldLabel htmlFor="ac-type" requiredMark>
                   Account Type
                 </FieldLabel>
-                <Select id="ac-type" name="type" defaultValue="bank">
+                <Select
+                  id="ac-type"
+                  name="type"
+                  value={accountModalType}
+                  onChange={(e) => setAccountModalType(e.target.value)}
+                >
                   <option value="bank">Bank Account</option>
                   <option value="upi">UPI</option>
                   <option value="cash">Cash</option>
@@ -998,7 +1135,9 @@ export function QuickActionModals() {
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
                 <FieldLabel htmlFor="ac-bal" requiredMark monoTag="INR">
-                  Opening Balance (₹)
+                  {accountModalType === 'credit_card'
+                    ? 'Opening Balance (₹)'
+                    : 'Opening Balance (₹)'}
                 </FieldLabel>
                 <Input
                   id="ac-bal"
@@ -1019,6 +1158,45 @@ export function QuickActionModals() {
               </div>
             </div>
 
+            {accountModalType === 'credit_card' && (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 border-t border-divider pt-3">
+                <div>
+                  <FieldLabel htmlFor="ac-limit" monoTag="INR">
+                    Credit Limit (₹)
+                  </FieldLabel>
+                  <Input
+                    id="ac-limit"
+                    name="creditLimitRupees"
+                    inputMode="decimal"
+                    placeholder="200000"
+                    className="font-mono tabular-nums"
+                  />
+                </div>
+                <div>
+                  <FieldLabel htmlFor="ac-bill-day">Statement Day</FieldLabel>
+                  <Input
+                    id="ac-bill-day"
+                    name="billingDay"
+                    type="number"
+                    min={1}
+                    max={31}
+                    placeholder="15"
+                  />
+                </div>
+                <div>
+                  <FieldLabel htmlFor="ac-due-day">Bill Due Day</FieldLabel>
+                  <Input
+                    id="ac-due-day"
+                    name="dueDay"
+                    type="number"
+                    min={1}
+                    max={31}
+                    placeholder="5"
+                  />
+                </div>
+              </div>
+            )}
+
             <label className="flex items-center gap-2 text-xs text-foreground-secondary cursor-pointer">
               <input type="checkbox" name="isDefault" className="rounded border-border" />
               Set as default account for new entries
@@ -1033,6 +1211,243 @@ export function QuickActionModals() {
               </Button>
             </div>
           </form>
+        </SheetDialogContent>
+      )}
+
+      {activeAction === 'credit_card' && (
+        <SheetDialogContent
+          systemTag="Credit Card"
+          title="Add Credit Card"
+          subtitle="Track card spends, credit limit utilization, and monthly bill payments."
+        >
+          <form onSubmit={handleCreditCardSubmit} className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <FieldLabel htmlFor="cc-name" requiredMark>
+                  Card Name
+                </FieldLabel>
+                <Input id="cc-name" name="name" placeholder="HDFC Millennia" required autoFocus />
+              </div>
+              <div>
+                <FieldLabel htmlFor="cc-inst">Bank / Issuer</FieldLabel>
+                <Input id="cc-inst" name="institution" placeholder="HDFC Bank / SBI / ICICI" />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <FieldLabel htmlFor="cc-limit" monoTag="INR">
+                  Credit Limit (₹)
+                </FieldLabel>
+                <Input
+                  id="cc-limit"
+                  name="creditLimitRupees"
+                  inputMode="decimal"
+                  placeholder="200000"
+                  className="font-mono tabular-nums"
+                />
+              </div>
+              <div>
+                <FieldLabel htmlFor="cc-due" monoTag="INR">
+                  Current Unpaid Bill (₹)
+                </FieldLabel>
+                <Input
+                  id="cc-due"
+                  name="currentBillDueRupees"
+                  inputMode="decimal"
+                  defaultValue="0"
+                  placeholder="0"
+                  className="font-mono tabular-nums"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <FieldLabel htmlFor="cc-last4">Last 4 Digits</FieldLabel>
+                <Input
+                  id="cc-last4"
+                  name="last4"
+                  inputMode="numeric"
+                  pattern="[0-9]{4}|"
+                  maxLength={4}
+                  placeholder="4821"
+                  className="font-mono"
+                />
+              </div>
+              <div>
+                <FieldLabel htmlFor="cc-bill-day">Statement Day</FieldLabel>
+                <Input
+                  id="cc-bill-day"
+                  name="billingDay"
+                  type="number"
+                  min={1}
+                  max={31}
+                  placeholder="15"
+                />
+              </div>
+              <div>
+                <FieldLabel htmlFor="cc-due-day">Due Day</FieldLabel>
+                <Input
+                  id="cc-due-day"
+                  name="dueDay"
+                  type="number"
+                  min={1}
+                  max={31}
+                  placeholder="5"
+                />
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <Button type="button" variant="secondary" onClick={closeAction}>
+                Cancel
+              </Button>
+              <Button type="submit" variant="gold" loading={submitting}>
+                Add Credit Card
+              </Button>
+            </div>
+          </form>
+        </SheetDialogContent>
+      )}
+
+      {activeAction === 'card_bill' && (
+        <SheetDialogContent
+          systemTag="Bill Payment"
+          title="Pay Credit Card Bill"
+          subtitle="Transfers cash from your bank or UPI to clear your card bill without double-counting expenses."
+        >
+          {loadingLookups ? (
+            <div className="flex items-center justify-center gap-3 py-10 text-xs text-foreground-secondary">
+              <BrandSpinner size="sm" />
+              <span>Loading your cards and accounts…</span>
+            </div>
+          ) : creditCards.length === 0 ? (
+            <div className="space-y-4 py-4 text-center">
+              <p className="text-sm text-foreground-secondary">
+                No credit cards added yet. Add a card first to track bills and payments.
+              </p>
+              <Button size="sm" onClick={() => openAction('credit_card')}>
+                Add Credit Card
+              </Button>
+            </div>
+          ) : liquidAccounts.length === 0 ? (
+            <div className="space-y-4 py-4 text-center">
+              <p className="text-sm text-foreground-secondary">
+                Add a bank, UPI, or cash account first to pay your credit card bill from.
+              </p>
+              <Button size="sm" onClick={() => openAction('account')}>
+                Add Bank Account
+              </Button>
+            </div>
+          ) : (
+            <form onSubmit={handleCardBillSubmit} className="space-y-4">
+              <div>
+                <FieldLabel htmlFor="cb-card" requiredMark>
+                  Credit Card
+                </FieldLabel>
+                <Select
+                  id="cb-card"
+                  name="cardId"
+                  value={effectiveCard?.id || ''}
+                  onChange={(e) => {
+                    setSelectedCardId(e.target.value);
+                    setBillAmount('');
+                  }}
+                  required
+                >
+                  {creditCards.map((card) => {
+                    const due = getCreditCardOutstandingPaise(card.currentBalancePaise);
+                    return (
+                      <option key={card.id} value={card.id}>
+                        {card.name}
+                        {card.last4 ? ` •••• ${card.last4}` : ''} — Due {formatPaise(due)}
+                      </option>
+                    );
+                  })}
+                </Select>
+              </div>
+
+              {effectiveCard && (
+                <div className="flex items-center justify-between gap-3 border border-border bg-background px-4 py-3">
+                  <div>
+                    <p className="cred-kicker">OUTSTANDING BILL</p>
+                    <p className="mt-1 font-mono text-lg font-bold tabular-nums text-foreground">
+                      {formatPaise(effectiveCardDuePaise)}
+                    </p>
+                  </div>
+                  {effectiveCardDuePaise > 0 && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => setBillAmount(paiseToRupeeString(effectiveCardDuePaise))}
+                    >
+                      Pay Full Due
+                    </Button>
+                  )}
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <FieldLabel htmlFor="cb-amount" requiredMark monoTag="INR">
+                    Payment Amount (₹)
+                  </FieldLabel>
+                  <Input
+                    id="cb-amount"
+                    name="amountRupees"
+                    inputMode="decimal"
+                    placeholder={
+                      effectiveCardDuePaise > 0 ? paiseToRupeeString(effectiveCardDuePaise) : '0.00'
+                    }
+                    value={billAmount}
+                    onChange={(e) => setBillAmount(e.target.value)}
+                    required
+                    className="font-mono tabular-nums"
+                  />
+                </div>
+                <div>
+                  <FieldLabel htmlFor="cb-date" requiredMark monoTag="IST">
+                    Payment Date
+                  </FieldLabel>
+                  <Input id="cb-date" name="date" type="date" defaultValue={today} required />
+                </div>
+              </div>
+
+              <div>
+                <FieldLabel htmlFor="cb-from" requiredMark>
+                  Pay From Account
+                </FieldLabel>
+                <Select
+                  id="cb-from"
+                  name="fromAccountId"
+                  defaultValue={defaultLiquidAccountId}
+                  required
+                >
+                  {liquidAccounts.map((acc) => (
+                    <option key={acc.id} value={acc.id}>
+                      {acc.name} ({formatPaise(acc.currentBalancePaise)})
+                    </option>
+                  ))}
+                </Select>
+              </div>
+
+              <div>
+                <FieldLabel htmlFor="cb-notes">Notes</FieldLabel>
+                <Input id="cb-notes" name="notes" placeholder="IMPS / UPI / Auto-debit reference" />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <Button type="button" variant="secondary" onClick={closeAction}>
+                  Cancel
+                </Button>
+                <Button type="submit" variant="gold" loading={submitting}>
+                  Pay Bill
+                </Button>
+              </div>
+            </form>
+          )}
         </SheetDialogContent>
       )}
     </Dialog>

@@ -27,8 +27,8 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
             Know where every rupee goes.
           </h2>
           <p className="mt-5 max-w-[360px] text-sm leading-relaxed text-foreground-secondary">
-            Accounts, cash flow, loans, and personal obligations — rendered in exact paise precision
-            without mixing what you owe with what you’re owed.
+            Oru paisa kooda miss aagama — accounts, cash flow, cards, loans, and personal
+            obligations tracked cleanly in exact paise precision.
           </p>
           <div className="mt-9 flex flex-wrap items-center gap-3">
             <span className="inline-flex items-center gap-2 border border-border-strong bg-surface px-3 py-1.5 font-mono text-[10.5px] font-bold uppercase tracking-[0.16em] text-foreground">

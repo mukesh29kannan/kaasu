@@ -37,6 +37,9 @@ export interface AccountDTO {
   currency: 'INR';
   institution?: string;
   last4?: string;
+  creditLimitPaise?: number | null;
+  billingDay?: number | null;
+  dueDay?: number | null;
   isDefault: boolean;
   isArchived: boolean;
   createdAt: string;

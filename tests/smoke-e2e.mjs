@@ -343,7 +343,7 @@ async function main() {
           await context.request.patch(`${baseUrl}/api/settings`, { data: { theme: 'light' } });
           await page.goto(`${baseUrl}/home`);
           await page.waitForLoadState('networkidle');
-          for (const route of ['/home', '/activity', '/people', `/people/${personId}`, '/lending', '/borrowing', '/loans', `/loans/${loanId}`, '/insights', '/settings']) {
+          for (const route of ['/home', '/activity', '/cards', '/people', `/people/${personId}`, '/lending', '/borrowing', '/loans', `/loans/${loanId}`, '/insights', '/settings']) {
             await page.goto(`${baseUrl}${route}`);
             await page.waitForLoadState('networkidle');
             assert(!await page.getByText('Something went wrong', { exact: true }).count(), `Route crashed: ${route}`);

@@ -5,9 +5,9 @@ import { StatusScreen } from '@/components/ui/status-screen';
 export default function OfflinePage() {
   return (
     <StatusScreen
-      eyebrow="A moment to reconnect"
+      eyebrow="NET CUT AAYIDUCHU"
       title="You are offline"
-      description="Your money stays private. Reconnect to see your balances and record new entries; financial data is never stored in the offline cache."
+      description="Signal thirumba vandhadhum try pannu — unnoda financial data private-aa safe-aa irukku."
       icon={<WifiOff className="h-7 w-7" />}
     >
       <Button onClick={() => window.location.assign('/home')}>

@@ -30,9 +30,16 @@ import { EmptyState, ErrorState, HeroTreeSkeleton } from '@/components/ui/states
 import { TransactionRow } from '@/components/ui/transaction-row';
 import { BlurFade } from '@/components/animata/wave-reveal';
 import { useQuickActions } from '@/components/layout/quick-action-context';
+import { getGreeting } from '@/lib/copy/tanglish';
+import { useKaasuVibe } from '@/lib/copy/use-kaasu-vibe';
 import { apiFetch, readCachedGet } from '@/lib/api/client';
 import { KAASU_EASE } from '@/lib/motion';
 import { formatPaise, formatPaiseCompact } from '@/lib/money/paise';
+import {
+  calculateCreditCardSummary,
+  getCreditCardOutstandingPaise,
+  getNextCardDueInfo,
+} from '@/lib/money/accounting';
 import { formatDateIN, toZonedDate } from '@/lib/utils/date';
 import type { DashboardSummaryDTO } from '@/types/finance';
 
@@ -53,11 +60,8 @@ function getAccountIcon(type: string) {
   }
 }
 
-function getIstGreeting(): string {
-  const hour = toZonedDate(new Date()).getHours();
-  if (hour < 12) return 'Good morning';
-  if (hour < 17) return 'Good afternoon';
-  return 'Good evening';
+function getIstHour(): number {
+  return toZonedDate(new Date()).getHours();
 }
 
 export default function HomeOverview({
@@ -69,10 +73,12 @@ export default function HomeOverview({
 }) {
   const { data: session } = useSession();
   const { openAction, refreshCounter } = useQuickActions();
+  const { vibe, copy } = useKaasuVibe();
   const cachedDashboard =
     initialData ?? readCachedGet<DashboardSummaryDTO>('/api/dashboard') ?? null;
   const [data, setData] = React.useState<DashboardSummaryDTO | null>(cachedDashboard);
-  const [greeting, setGreeting] = React.useState(() => getIstGreeting());
+  const [istHour, setIstHour] = React.useState(() => getIstHour());
+  const greeting = getGreeting(vibe, istHour);
   const [loading, setLoading] = React.useState(!cachedDashboard);
   const [error, setError] = React.useState<string | null>(null);
 
@@ -104,7 +110,7 @@ export default function HomeOverview({
     }
     const resume = () => {
       if (document.visibilityState === 'visible') {
-        setGreeting(getIstGreeting());
+        setIstHour(getIstHour());
         void loadDashboard();
       }
     };
@@ -134,6 +140,9 @@ export default function HomeOverview({
   const overdueTotalCount = data.overdueEmis.length + data.overdueObligations.length;
   const trend = data.monthlyTrend ?? [];
   const hasTrendData = trend.some((m) => m.expensePaise > 0 || m.incomePaise > 0);
+  const liquidAccounts = data.accounts.filter((acc) => acc.type !== 'credit_card');
+  const creditCards = data.accounts.filter((acc) => acc.type === 'credit_card');
+  const cardSummary = calculateCreditCardSummary(data.accounts);
 
   return (
     <div className="space-y-4 sm:space-y-5">
@@ -172,7 +181,7 @@ export default function HomeOverview({
             <div className="flex items-start sm:items-center gap-3 text-xs">
               <AlertTriangle className="h-4 w-4 text-danger shrink-0 mt-0.5 sm:mt-0" />
               <div className="leading-relaxed">
-                <span className="font-semibold text-danger mr-2">Attention required</span>
+                <span className="font-semibold text-danger mr-2">{copy.home.overdueLead}</span>
                 <span className="text-foreground">
                   {data.overdueEmis.length} overdue EMI{data.overdueEmis.length === 1 ? '' : 's'}{' '}
                   and {data.overdueObligations.length} overdue balance
@@ -209,28 +218,28 @@ export default function HomeOverview({
               {
                 label: 'Add Expense',
                 short: 'Expense',
-                kicker: 'Outflow',
+                kicker: copy.home.quickKickers.expense,
                 icon: ArrowUpRight,
                 action: 'expense',
               },
               {
                 label: 'Add Income',
                 short: 'Income',
-                kicker: 'Inflow',
+                kicker: copy.home.quickKickers.income,
                 icon: ArrowDownLeft,
                 action: 'income',
               },
               {
                 label: 'Lend Money',
                 short: 'Lend',
-                kicker: 'Receivable',
+                kicker: copy.home.quickKickers.lend,
                 icon: HandCoins,
                 action: 'lend',
               },
               {
                 label: 'Repayment',
                 short: 'Repay',
-                kicker: 'Settle',
+                kicker: copy.home.quickKickers.repayment,
                 icon: Receipt,
                 action: 'repayment',
               },
@@ -299,7 +308,7 @@ export default function HomeOverview({
             </Button>
           </div>
 
-          {data.accounts.length === 0 ? (
+          {liquidAccounts.length === 0 ? (
             <EmptyState
               code="No Accounts"
               title="No accounts added yet"
@@ -312,7 +321,7 @@ export default function HomeOverview({
             />
           ) : (
             <div className="overflow-hidden rounded-none border border-border divide-y divide-divider">
-              {data.accounts.map((acc) => {
+              {liquidAccounts.map((acc) => {
                 const AccIcon = getAccountIcon(acc.type);
                 return (
                   <Link
@@ -342,6 +351,130 @@ export default function HomeOverview({
                       className="text-[14px] font-bold shrink-0 text-right ml-3"
                     />
                   </Link>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </BlurFade>
+
+      {/* Credit Cards Section */}
+      <BlurFade delay={0.15}>
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="cred-kicker">CREDIT CARDS</p>
+              <h2 className="mt-0.5 font-editorial text-lg font-bold leading-tight">
+                {creditCards.length > 0 ? 'Cards & Bills' : 'Track Credit Cards'}
+              </h2>
+            </div>
+            <div className="flex items-center gap-2">
+              {creditCards.length > 0 && (
+                <Link
+                  href="/cards"
+                  className="inline-flex items-center gap-1 font-mono text-[10.5px] font-bold uppercase tracking-[0.14em] text-foreground-secondary hover:text-foreground mr-1"
+                >
+                  All Cards <ArrowRight className="h-3 w-3" />
+                </Link>
+              )}
+              <Button size="sm" variant="secondary" onClick={() => openAction('credit_card')}>
+                <CreditCard className="h-3.5 w-3.5" />
+                Add Card
+              </Button>
+            </div>
+          </div>
+
+          {creditCards.length === 0 ? (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border border-border bg-surface px-4 py-4">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center border border-border bg-background text-foreground-secondary">
+                  <CreditCard className="h-4 w-4" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-foreground">
+                    {copy.home.cardsPromptTitle}
+                  </p>
+                  <p className="text-xs text-foreground-muted mt-0.5">
+                    {copy.home.cardsPromptDesc}
+                  </p>
+                </div>
+              </div>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => openAction('credit_card')}
+                className="self-start sm:self-auto shrink-0"
+              >
+                Add Credit Card
+              </Button>
+            </div>
+          ) : (
+            <div className="overflow-hidden border border-border divide-y divide-divider bg-surface">
+              <div className="flex flex-wrap items-center justify-between gap-2 bg-background px-4 py-2.5">
+                <span className="cred-kicker">
+                  TOTAL BILL DUE ({cardSummary.activeCardCount} CARD
+                  {cardSummary.activeCardCount === 1 ? '' : 'S'})
+                </span>
+                <MoneyDisplay
+                  paise={cardSummary.totalOutstandingPaise}
+                  tone={cardSummary.totalOutstandingPaise > 0 ? 'warning' : 'muted'}
+                  className="text-sm font-bold"
+                />
+              </div>
+              {creditCards.map((card) => {
+                const duePaise = getCreditCardOutstandingPaise(card.currentBalancePaise);
+                const dueInfo = getNextCardDueInfo(card.dueDay);
+                return (
+                  <div
+                    key={card.id}
+                    className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3.5 hover:bg-surface-elevated/60 transition-colors"
+                  >
+                    <Link
+                      href={`/activity?accountId=${card.id}`}
+                      className="flex items-center gap-3 min-w-0 flex-1"
+                    >
+                      <div className="flex h-9 w-9 shrink-0 items-center justify-center border border-border bg-background text-foreground">
+                        <CreditCard className="h-4 w-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-sm font-semibold truncate text-foreground">
+                            {card.name}
+                          </span>
+                          {card.last4 && (
+                            <span className="font-mono text-[10.5px] text-foreground-muted">
+                              •••• {card.last4}
+                            </span>
+                          )}
+                          {dueInfo && duePaise > 0 && (
+                            <Badge variant={dueInfo.daysUntilDue <= 5 ? 'danger' : 'mono'}>
+                              {dueInfo.daysUntilDue === 0
+                                ? 'DUE TODAY'
+                                : `DUE IN ${dueInfo.daysUntilDue}D`}
+                            </Badge>
+                          )}
+                        </div>
+                        <p className="font-mono text-[10.5px] uppercase tracking-[0.12em] text-foreground-muted mt-0.5">
+                          {card.institution || 'Credit card'}
+                          {duePaise === 0 ? ' · All clear' : ' · Bill due'}
+                        </p>
+                      </div>
+                    </Link>
+                    <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0">
+                      <MoneyDisplay
+                        paise={duePaise}
+                        tone={duePaise > 0 ? 'default' : 'muted'}
+                        className="text-[14px] font-bold"
+                      />
+                      <Button
+                        size="sm"
+                        variant={duePaise > 0 ? 'primary' : 'outline'}
+                        onClick={() => openAction('card_bill', { cardId: card.id })}
+                      >
+                        Pay Bill
+                      </Button>
+                    </div>
+                  </div>
                 );
               })}
             </div>

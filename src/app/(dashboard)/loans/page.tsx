@@ -11,12 +11,14 @@ import { Badge } from '@/components/ui/badge';
 import { MoneyDisplay } from '@/components/ui/money-display';
 import { EmptyState, ErrorState, ListSkeleton, StatCardSkeleton } from '@/components/ui/states';
 import { useQuickActions } from '@/components/layout/quick-action-context';
+import { useKaasuVibe } from '@/lib/copy/use-kaasu-vibe';
 import { apiFetch, readCachedGet } from '@/lib/api/client';
 import { formatDateIN } from '@/lib/utils/date';
 import type { LoansOverviewDTO } from '@/services/loan.service';
 
 export default function LoansPage() {
   const { openAction, refreshCounter } = useQuickActions();
+  const { copy } = useKaasuVibe();
   const cachedLoans = readCachedGet<LoansOverviewDTO>('/api/loans') ?? null;
   const [data, setData] = React.useState<LoansOverviewDTO | null>(cachedLoans);
   const [loading, setLoading] = React.useState(!cachedLoans);
@@ -65,9 +67,7 @@ export default function LoansPage() {
       <PageIntro className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div className="space-y-1">
           <h1 className="page-heading">Loans &amp; EMI</h1>
-          <p className="text-xs text-foreground-secondary">
-            Track outstanding principal, scheduled payments and overdue installments.
-          </p>
+          <p className="text-xs text-foreground-secondary">{copy.loans.subtitle}</p>
         </div>
         <Button
           size="sm"
@@ -171,8 +171,8 @@ export default function LoansPage() {
         <EmptyState
           icon={<Landmark className="h-5 w-5" />}
           code="No Loans"
-          title="No loans tracked yet"
-          description="Add a home, vehicle, personal, education, or credit card EMI loan to track schedules accurately."
+          title={copy.loans.emptyTitle}
+          description={copy.loans.emptyDesc}
           action={
             <Button size="sm" onClick={() => openAction('loan')}>
               <Plus className="h-3.5 w-3.5" />

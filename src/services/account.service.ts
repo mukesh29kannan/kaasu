@@ -19,6 +19,9 @@ export function serializeAccount(
     currency: 'INR';
     institution?: string;
     last4?: string;
+    creditLimitPaise?: number | null;
+    billingDay?: number | null;
+    dueDay?: number | null;
     isDefault: boolean;
     isArchived: boolean;
     createdAt: Date;
@@ -33,6 +36,9 @@ export function serializeAccount(
     currency: d.currency,
     institution: d.institution,
     last4: d.last4,
+    creditLimitPaise: d.creditLimitPaise ?? null,
+    billingDay: d.billingDay ?? null,
+    dueDay: d.dueDay ?? null,
     isDefault: d.isDefault,
     isArchived: d.isArchived,
     createdAt: d.createdAt.toISOString(),
@@ -73,6 +79,9 @@ export interface CreateAccountInput {
   openingBalanceRupees: string;
   institution?: string;
   last4?: string;
+  creditLimitRupees?: string | null;
+  billingDay?: number | null;
+  dueDay?: number | null;
   isDefault?: boolean;
 }
 
@@ -84,6 +93,12 @@ export async function createAccount(
     allowNegative: true,
     allowZero: true,
   });
+  const creditLimitPaise =
+    input.type === 'credit_card' && input.creditLimitRupees
+      ? parseRupeesToPaise(input.creditLimitRupees, { allowNegative: false, allowZero: true })
+      : null;
+  const billingDay = input.type === 'credit_card' ? (input.billingDay ?? null) : null;
+  const dueDay = input.type === 'credit_card' ? (input.dueDay ?? null) : null;
   const userObjId = new mongoose.Types.ObjectId(userId);
 
   return withDbTransaction(async (session) => {
@@ -112,6 +127,9 @@ export async function createAccount(
           currency: 'INR',
           institution: input.institution?.trim() || undefined,
           last4: input.last4?.trim() || undefined,
+          creditLimitPaise,
+          billingDay,
+          dueDay,
           isDefault: makeDefault,
           isArchived: false,
         },
@@ -151,6 +169,9 @@ export interface UpdateAccountInput {
   type?: AccountType;
   institution?: string;
   last4?: string;
+  creditLimitRupees?: string | null;
+  billingDay?: number | null;
+  dueDay?: number | null;
   isDefault?: boolean;
   isArchived?: boolean;
 }
@@ -217,6 +238,19 @@ export async function updateAccount(
     if (input.institution !== undefined)
       existing.institution = input.institution.trim() || undefined;
     if (input.last4 !== undefined) existing.last4 = input.last4.trim() || undefined;
+    if (existing.type === 'credit_card') {
+      if (input.creditLimitRupees !== undefined) {
+        existing.creditLimitPaise = input.creditLimitRupees
+          ? parseRupeesToPaise(input.creditLimitRupees, { allowNegative: false, allowZero: true })
+          : null;
+      }
+      if (input.billingDay !== undefined) existing.billingDay = input.billingDay;
+      if (input.dueDay !== undefined) existing.dueDay = input.dueDay;
+    } else if (input.type !== undefined) {
+      existing.creditLimitPaise = null;
+      existing.billingDay = null;
+      existing.dueDay = null;
+    }
     if (input.isArchived !== undefined) existing.isArchived = input.isArchived;
 
     await existing.save({ session });

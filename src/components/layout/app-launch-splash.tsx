@@ -83,7 +83,7 @@ export function AppLaunchSplash() {
         </div>
       </div>
       <p className="font-mono text-[10px] font-bold uppercase tracking-[0.26em] text-foreground-muted">
-        PRIVATE LEDGER · INR
+        KAASU · UNNODA KANAKKU
       </p>
     </div>
   );

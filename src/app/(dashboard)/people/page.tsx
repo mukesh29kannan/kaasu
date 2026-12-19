@@ -10,11 +10,13 @@ import { Input } from '@/components/ui/input';
 import { MoneyDisplay } from '@/components/ui/money-display';
 import { EmptyState, ErrorState, ListSkeleton } from '@/components/ui/states';
 import { useQuickActions } from '@/components/layout/quick-action-context';
+import { useKaasuVibe } from '@/lib/copy/use-kaasu-vibe';
 import { apiFetch, readCachedGet } from '@/lib/api/client';
 import type { PersonBalanceSummary } from '@/types/finance';
 
 export default function PeoplePage() {
   const { openAction, refreshCounter } = useQuickActions();
+  const { copy } = useKaasuVibe();
   const initialPeople = readCachedGet<PersonBalanceSummary[]>('/api/people');
   const [people, setPeople] = React.useState<PersonBalanceSummary[]>(initialPeople ?? []);
   const [hasLoaded, setHasLoaded] = React.useState(Boolean(initialPeople));
@@ -55,9 +57,7 @@ export default function PeoplePage() {
       <PageIntro className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div className="space-y-1">
           <h1 className="page-heading">People</h1>
-          <p className="text-xs text-foreground-secondary">
-            See what each person owes you and what you owe them.
-          </p>
+          <p className="text-xs text-foreground-secondary">{copy.people.subtitle}</p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -95,8 +95,8 @@ export default function PeoplePage() {
         <EmptyState
           icon={<Users className="h-5 w-5" />}
           code="No Contacts"
-          title="No people added yet"
-          description="Add friends, family, or colleagues to track independent lending, borrowing, and repayments."
+          title={copy.people.emptyTitle}
+          description={copy.people.emptyDesc}
           action={
             <Button size="sm" onClick={() => openAction('person')}>
               <UserPlus className="h-3.5 w-3.5" />

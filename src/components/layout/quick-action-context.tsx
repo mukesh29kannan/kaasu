@@ -21,10 +21,13 @@ export type QuickActionKind =
   | 'repayment'
   | 'loan'
   | 'account'
+  | 'credit_card'
+  | 'card_bill'
   | null;
 
 export interface ActionSelection {
   accountId?: string;
+  cardId?: string;
   personId?: string;
   obligationId?: string;
 }

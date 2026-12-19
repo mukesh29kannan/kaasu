@@ -27,6 +27,7 @@ import { MoneyDisplay } from '@/components/ui/money-display';
 import { EmptyState, ErrorState, StatCardSkeleton } from '@/components/ui/states';
 import { RadialGauge } from '@/components/animata/radial-gauge';
 import { useQuickActions } from '@/components/layout/quick-action-context';
+import { useKaasuVibe } from '@/lib/copy/use-kaasu-vibe';
 import { apiFetch, readCachedGet } from '@/lib/api/client';
 import { formatPaise, formatPaiseCompact } from '@/lib/money/paise';
 import { formatDateIN } from '@/lib/utils/date';
@@ -45,6 +46,7 @@ const CHART_PALETTE = [
 
 export default function InsightsPage() {
   const { refreshCounter } = useQuickActions();
+  const { copy } = useKaasuVibe();
   const [months, setMonths] = React.useState<number>(6);
   const cachedAnalytics = readCachedGet<AnalyticsDTO>(`/api/analytics?months=${months}`) ?? null;
   const cachedSettings = readCachedGet<UserSettingsDTO>('/api/settings') ?? null;
@@ -301,13 +303,13 @@ export default function InsightsPage() {
                 <p className="text-xs text-foreground-secondary">
                   {isOverBudget ? (
                     <>
-                      Exceeded monthly target by{' '}
+                      {copy.insights.overBudgetPrefix}{' '}
                       <MoneyDisplay
                         paise={currentMonthExpensePaise - budgetPaise}
                         tone="expense"
                         className="text-xs font-medium"
-                      />
-                      .
+                      />{' '}
+                      {copy.insights.overBudgetSuffix}
                     </>
                   ) : (
                     <>
@@ -315,7 +317,7 @@ export default function InsightsPage() {
                         paise={budgetPaise - currentMonthExpensePaise}
                         className="text-xs font-medium text-foreground"
                       />{' '}
-                      remaining for this month.
+                      {copy.insights.underBudgetSuffix}
                     </>
                   )}
                 </p>

@@ -11,6 +11,7 @@ import {
   BarChart3,
   ChevronLeft,
   ChevronRight,
+  CreditCard,
   Home,
   Landmark,
   LogOut,
@@ -34,6 +35,7 @@ import { apiFetch, invalidateApiCache } from '@/lib/api/client';
 const DESKTOP_NAV = [
   { href: '/home', label: 'Overview', icon: Home },
   { href: '/activity', label: 'Transactions', icon: Receipt },
+  { href: '/cards', label: 'Credit Cards', icon: CreditCard },
   { href: '/people', label: 'People', icon: Users },
   { href: '/lending', label: 'Lending', icon: ArrowUpRight },
   { href: '/borrowing', label: 'Borrowing', icon: ArrowDownLeft },
@@ -300,10 +302,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </button>
 
             <Link
+              href="/cards"
+              aria-label="Credit Cards"
+              title="Credit Cards"
+              className="inline-flex lg:hidden h-10 w-10 items-center justify-center rounded-none border border-transparent bg-transparent text-foreground-secondary hover:bg-surface-elevated hover:text-foreground transition-colors"
+            >
+              <CreditCard className="h-4 w-4" />
+            </Link>
+
+            <Link
               href="/loans"
               aria-label="Loans & EMI"
               title="Loans & EMI"
-              className="inline-flex lg:hidden h-10 w-10 items-center justify-center rounded-full border border-transparent bg-transparent text-foreground-secondary hover:bg-surface-elevated hover:text-foreground transition-colors"
+              className="hidden min-[375px]:inline-flex lg:hidden h-10 w-10 items-center justify-center rounded-none border border-transparent bg-transparent text-foreground-secondary hover:bg-surface-elevated hover:text-foreground transition-colors"
             >
               <Landmark className="h-4 w-4" />
             </Link>

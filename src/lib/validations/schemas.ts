@@ -119,6 +119,37 @@ export const resetPasswordSchema = z.object({
 
 // --- Accounts ---
 
+const optionalNonNegativeRupeeSchema = z
+  .string()
+  .trim()
+  .optional()
+  .nullable()
+  .transform((v) => (v === undefined ? undefined : v === '' ? null : v))
+  .refine(
+    (val) => {
+      if (val === undefined || val === null) return true;
+      try {
+        parseRupeesToPaise(val, { allowNegative: false, allowZero: true });
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    { message: 'Enter a valid non-negative INR amount (up to 2 decimal places)' },
+  );
+
+const optionalDayOfMonthSchema = z
+  .union([z.number(), z.string(), z.null(), z.undefined()])
+  .transform((v) => {
+    if (v === undefined) return undefined;
+    if (v === '' || v === null) return null;
+    const n = Number(v);
+    return Number.isFinite(n) ? n : Number.NaN;
+  })
+  .refine((v) => v === undefined || v === null || (Number.isInteger(v) && v >= 1 && v <= 31), {
+    message: 'Day of month must be an integer between 1 and 31',
+  });
+
 export const createAccountSchema = z.object({
   name: z.string().trim().min(1, 'Account name is required').max(80),
   type: z.enum(['bank', 'cash', 'upi', 'wallet', 'credit_card', 'investment']),
@@ -130,6 +161,9 @@ export const createAccountSchema = z.object({
     .regex(/^(\d{4})?$/, 'Last 4 digits must be 4 numbers')
     .optional()
     .or(z.literal('')),
+  creditLimitRupees: optionalNonNegativeRupeeSchema,
+  billingDay: optionalDayOfMonthSchema,
+  dueDay: optionalDayOfMonthSchema,
   isDefault: z.boolean().optional().default(false),
 });
 
@@ -143,6 +177,9 @@ export const updateAccountSchema = z.object({
     .regex(/^(\d{4})?$/, 'Last 4 digits must be 4 numbers')
     .optional()
     .or(z.literal('')),
+  creditLimitRupees: optionalNonNegativeRupeeSchema,
+  billingDay: optionalDayOfMonthSchema,
+  dueDay: optionalDayOfMonthSchema,
   isDefault: z.boolean().optional(),
   isArchived: z.boolean().optional(),
 });

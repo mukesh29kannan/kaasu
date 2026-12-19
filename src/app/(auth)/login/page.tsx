@@ -10,10 +10,12 @@ import { FieldLabel, Input } from '@/components/ui/input';
 import { PasswordInput } from '@/components/ui/password-input';
 import { LoadingPanel } from '@/components/ui/states';
 import { SwipeButton } from '@/components/animata/swipe-button';
+import { useKaasuVibe } from '@/lib/copy/use-kaasu-vibe';
 
 function LoginFormInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const { copy } = useKaasuVibe();
   const requestedCallback = searchParams.get('callbackUrl') || '/home';
   const callbackUrl =
     requestedCallback.startsWith('/') &&
@@ -54,7 +56,7 @@ function LoginFormInner() {
       }
 
       setGranted(true);
-      toast.success('Welcome back to KAASU');
+      toast.success(copy.toasts.loginSuccess);
       router.push(callbackUrl);
       router.refresh();
     } catch {
@@ -72,7 +74,7 @@ function LoginFormInner() {
             Sign in to Kaasu
           </h1>
           <p className="text-xs text-foreground-secondary leading-relaxed">
-            Access your personal money book.
+            {copy.auth.loginSubtitle}
           </p>
         </div>
 

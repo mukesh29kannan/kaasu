@@ -17,6 +17,7 @@ import { EmptyState, ErrorState, ListSkeleton, StatCardSkeleton } from '@/compon
 import { TransactionRow } from '@/components/ui/transaction-row';
 import { BlurFade } from '@/components/animata/wave-reveal';
 import { useQuickActions } from '@/components/layout/quick-action-context';
+import { useKaasuVibe } from '@/lib/copy/use-kaasu-vibe';
 import { apiFetch, createIdempotencyKey, readCachedGet } from '@/lib/api/client';
 import { formatPaise, paiseToRupeeString } from '@/lib/money/paise';
 import { formatDateIN, toISODateIST } from '@/lib/utils/date';
@@ -26,6 +27,7 @@ import type { AccountDTO, LoanInstallmentDTO } from '@/types/finance';
 export default function LoanDetailPage() {
   const params = useParams<{ id: string }>();
   const { refreshCounter, triggerRefresh } = useQuickActions();
+  const { copy } = useKaasuVibe();
   const cachedLoan = params?.id
     ? (readCachedGet<LoanDetailDTO>(`/api/loans/${params.id}`) ?? null)
     : null;
@@ -106,7 +108,7 @@ export default function LoanDetailPage() {
           notes: String(form.get('notes') || ''),
         }),
       });
-      toast.success(isPrepayment ? 'Loan prepayment recorded' : 'EMI payment recorded');
+      toast.success(isPrepayment ? copy.toasts.prepaymentPaid : copy.toasts.emiPaid);
       setPayModalOpen(false);
       triggerRefresh();
     } catch (err) {

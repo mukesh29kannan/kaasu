@@ -656,4 +656,65 @@ describe('KAASU End-to-End Financial Scenarios (MongoDB Replica Set ACID)', () =
     expect(escapeCsvCell('=CMD()')).toBe("'=CMD()");
     expect(escapeCsvCell('Coffee, Tea')).toBe('"Coffee, Tea"');
   });
+
+  it('tracks credit card spend, bill payment transfers, metadata edits, and reversals atomically', async () => {
+    const { userId, accountId: bankId } = await seedTestUser('cards@kaasu.test', 80_000_00);
+
+    const card = await createAccount(userId, {
+      name: 'HDFC Millennia',
+      type: 'credit_card',
+      openingBalanceRupees: '-5000',
+      institution: 'HDFC Bank',
+      last4: '4821',
+      creditLimitRupees: '200000',
+      billingDay: 15,
+      dueDay: 5,
+    });
+
+    expect(card.creditLimitPaise).toBe(200_000_00);
+    expect(card.billingDay).toBe(15);
+    expect(card.dueDay).toBe(5);
+    expect(card.currentBalancePaise).toBe(-5_000_00);
+
+    // Updating card name must NOT clear credit limit / billingDay / dueDay
+    const renamed = await updateAccount(userId, card.id, { name: 'HDFC Regalia' });
+    expect(renamed.creditLimitPaise).toBe(200_000_00);
+    expect(renamed.billingDay).toBe(15);
+    expect(renamed.dueDay).toBe(5);
+
+    // Spend ₹2,500 on the credit card: expenses rise, card bill due becomes ₹7,500, bank cash stays ₹80,000
+    await createStandaloneTransaction(userId, {
+      type: 'expense',
+      amountRupees: '2500',
+      date: '2026-12-16',
+      accountId: card.id,
+      description: 'Flight booking',
+    });
+
+    let dash = await getDashboardSummary(userId, new Date('2026-12-17T10:00:00Z'));
+    expect(dash.totalAvailableBalancePaise).toBe(80_000_00);
+    expect(dash.currentMonthExpensePaise).toBe(2_500_00);
+    expect(dash.accounts.find((a) => a.id === card.id)?.currentBalancePaise).toBe(-7_500_00);
+
+    // Pay full ₹7,500 card bill from bank via transfer: bank drops to ₹72,500, card clears to ₹0, expenses stay ₹2,500
+    const payment = await createStandaloneTransaction(userId, {
+      type: 'transfer',
+      amountRupees: '7500',
+      date: '2026-12-17',
+      accountId: bankId,
+      toAccountId: card.id,
+      description: 'Card bill payment — HDFC Regalia',
+    });
+
+    dash = await getDashboardSummary(userId, new Date('2026-12-17T10:00:00Z'));
+    expect(dash.totalAvailableBalancePaise).toBe(72_500_00);
+    expect(dash.currentMonthExpensePaise).toBe(2_500_00);
+    expect(dash.accounts.find((a) => a.id === card.id)?.currentBalancePaise).toBe(0);
+
+    // Reversing bill payment atomically restores bank cash to ₹80,000 and card due to -₹7,500
+    await reverseTransaction(userId, payment.id);
+    dash = await getDashboardSummary(userId, new Date('2026-12-17T10:00:00Z'));
+    expect(dash.totalAvailableBalancePaise).toBe(80_000_00);
+    expect(dash.accounts.find((a) => a.id === card.id)?.currentBalancePaise).toBe(-7_500_00);
+  });
 });

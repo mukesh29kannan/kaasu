@@ -10,6 +10,7 @@ import {
   ArrowLeftRight,
   ArrowUpRight,
   BarChart3,
+  CreditCard,
   HandCoins,
   Home,
   Landmark,
@@ -188,6 +189,18 @@ export function CommandPalette() {
                     hint="EMI"
                   />
                   <CommandItem
+                    onSelect={() => openAction('credit_card')}
+                    icon={CreditCard}
+                    label="Add credit card"
+                    hint="Card"
+                  />
+                  <CommandItem
+                    onSelect={() => openAction('card_bill')}
+                    icon={CreditCard}
+                    label="Pay credit card bill"
+                    hint="Bill"
+                  />
+                  <CommandItem
                     onSelect={() => openAction('account')}
                     icon={Wallet}
                     label="Add account"
@@ -207,6 +220,12 @@ export function CommandPalette() {
                     icon={Receipt}
                     label="Transactions"
                     hint="/activity"
+                  />
+                  <CommandItem
+                    onSelect={() => navigate('/cards')}
+                    icon={CreditCard}
+                    label="Credit Cards"
+                    hint="/cards"
                   />
                   <CommandItem
                     onSelect={() => navigate('/people')}

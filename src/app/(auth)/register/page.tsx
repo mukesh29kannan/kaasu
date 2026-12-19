@@ -9,10 +9,12 @@ import { AlertCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import { FieldLabel, Input } from '@/components/ui/input';
 import { SwipeButton } from '@/components/animata/swipe-button';
+import { useKaasuVibe } from '@/lib/copy/use-kaasu-vibe';
 import { apiFetch } from '@/lib/api/client';
 
 export default function RegisterPage() {
   const router = useRouter();
+  const { copy } = useKaasuVibe();
   const [confirmation, setConfirmation] = React.useState('');
   const [name, setName] = React.useState('');
   const [email, setEmail] = React.useState('');
@@ -52,7 +54,7 @@ export default function RegisterPage() {
         return;
       }
 
-      toast.success('Welcome to KAASU');
+      toast.success(copy.toasts.registerSuccess);
       router.push('/home');
       router.refresh();
     } catch (err) {
@@ -69,7 +71,7 @@ export default function RegisterPage() {
             Create your account
           </h1>
           <p className="text-sm text-foreground-secondary leading-relaxed">
-            Start tracking your money in one place.
+            {copy.auth.registerSubtitle}
           </p>
         </div>
 

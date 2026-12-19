@@ -2,11 +2,16 @@ import { describe, it, expect } from 'vitest';
 import {
   applyRepaymentCalculation,
   calculateAccountBalance,
+  calculateCreditCardSummary,
   calculateExpenseTotal,
   calculateIncomeTotal,
   calculateObligationTotals,
   calculatePersonObligationTotals,
+  calculateTotalCashBalance,
   computeObligationStatus,
+  getCreditCardAvailableLimitPaise,
+  getCreditCardOutstandingPaise,
+  getCreditCardUtilizationPercent,
   type LedgerTransactionLike,
   type ObligationLike,
 } from '@/lib/money/accounting';
@@ -154,5 +159,44 @@ describe('KAASU Accounting Semantics Engine', () => {
     const now = new Date('2026-12-17T10:00:00Z');
     expect(computeObligationStatus(10_000_00, 0, pastDue, now)).toBe('overdue');
     expect(computeObligationStatus(10_000_00, 10_000_00, pastDue, now)).toBe('settled');
+  });
+
+  it('tracks credit card spend, bill payment transfers, and utilization without double-counting expenses', () => {
+    const txs: LedgerTransactionLike[] = [
+      { type: 'expense', amountPaise: 12_500_00, accountId: 'cc1' },
+      { type: 'transfer', amountPaise: 5_000_00, accountId: 'bank1', toAccountId: 'cc1' },
+    ];
+    const bankBalance = calculateAccountBalance(50_000_00, txs, 'bank1');
+    const cardBalance = calculateAccountBalance(0, txs, 'cc1');
+
+    expect(bankBalance).toBe(45_000_00);
+    expect(cardBalance).toBe(-7_500_00);
+    expect(getCreditCardOutstandingPaise(cardBalance)).toBe(7_500_00);
+    expect(getCreditCardAvailableLimitPaise(100_000_00, cardBalance)).toBe(92_500_00);
+    expect(getCreditCardUtilizationPercent(100_000_00, cardBalance)).toBe(8);
+    expect(calculateExpenseTotal(txs)).toBe(12_500_00);
+
+    // Liquid cash excludes credit card debt; card summary aggregates card dues independently
+    const accounts = [
+      {
+        id: 'bank1',
+        type: 'bank' as const,
+        openingBalancePaise: 50_000_00,
+        currentBalancePaise: bankBalance,
+      },
+      {
+        id: 'cc1',
+        type: 'credit_card' as const,
+        openingBalancePaise: 0,
+        currentBalancePaise: cardBalance,
+        creditLimitPaise: 100_000_00,
+      },
+    ];
+    expect(calculateTotalCashBalance(accounts)).toBe(45_000_00);
+    const summary = calculateCreditCardSummary(accounts);
+    expect(summary.activeCardCount).toBe(1);
+    expect(summary.totalOutstandingPaise).toBe(7_500_00);
+    expect(summary.totalAvailableLimitPaise).toBe(92_500_00);
+    expect(summary.utilizationPercent).toBe(8);
   });
 });

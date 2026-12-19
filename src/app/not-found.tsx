@@ -5,9 +5,9 @@ import { StatusScreen } from '@/components/ui/status-screen';
 export default function NotFound() {
   return (
     <StatusScreen
-      eyebrow="404 · A small detour"
-      title="Page unavailable"
-      description="This page may have moved. Your personal ledger is right where you left it."
+      eyebrow="404 · WRONG ROUTE"
+      title="Inge onnum illa boss"
+      description="Route maari vandhuttinga pola — unnoda kaasu safe-aa overview-la irukku."
       icon={<Compass className="h-8 w-8" />}
     >
       <Button asChild>

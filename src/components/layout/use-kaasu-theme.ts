@@ -62,14 +62,14 @@ function subscribe(notify: () => void) {
 }
 
 const getSnapshot = () =>
-  `${currentPreference()}:${document.documentElement.classList.contains('dark') ? 'dark' : 'light'}`;
-const getServerSnapshot = () => 'dark:dark';
+  `${currentPreference()}|${document.documentElement.classList.contains('dark') ? 'dark' : 'light'}`;
+const getServerSnapshot = () => 'dark|dark';
 
 export function useKaasuTheme() {
   const [theme, resolvedTheme] = useSyncExternalStore(
     subscribe,
     getSnapshot,
     getServerSnapshot,
-  ).split(':');
+  ).split('|');
   return { theme: normalize(theme), resolvedTheme: resolvedTheme || undefined, setTheme };
 }

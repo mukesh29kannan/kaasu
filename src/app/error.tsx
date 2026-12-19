@@ -19,11 +19,10 @@ export default function GlobalError({
           UNEXPECTED ERROR
         </p>
         <h2 className="text-lg font-bold leading-tight tracking-[-0.02em]">
-          Something interrupted this view
+          Konjam glitch aayiduchu boss
         </h2>
         <p className="text-xs text-foreground-secondary leading-relaxed">
-          We couldn’t finish loading this view. Try again in a moment. Your saved records are
-          unchanged.
+          Oru reload podunga — unnoda saved records ellam pakka-va safe-aa irukku.
         </p>
         {error.digest && <p className="text-xs text-foreground-muted">Reference: {error.digest}</p>}
         <Button size="sm" variant="secondary" onClick={reset}>

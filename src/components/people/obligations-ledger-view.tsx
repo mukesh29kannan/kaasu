@@ -13,6 +13,7 @@ import { Dialog, SheetDialogContent } from '@/components/ui/dialog';
 import { MoneyDisplay } from '@/components/ui/money-display';
 import { EmptyState, ErrorState, ListSkeleton } from '@/components/ui/states';
 import { useQuickActions } from '@/components/layout/quick-action-context';
+import { useKaasuVibe } from '@/lib/copy/use-kaasu-vibe';
 import { apiFetch, createIdempotencyKey, readCachedGet } from '@/lib/api/client';
 import { formatPaise, paiseToRupeeString } from '@/lib/money/paise';
 import { formatDateIN, toISODateIST } from '@/lib/utils/date';
@@ -20,6 +21,7 @@ import type { AccountDTO, ObligationDirection, ObligationDTO } from '@/types/fin
 
 export function ObligationsLedgerView({ direction }: { direction: ObligationDirection }) {
   const { openAction, refreshCounter, triggerRefresh } = useQuickActions();
+  const { copy } = useKaasuVibe();
   const endpoint = direction === 'lent' ? '/api/lending' : '/api/borrowing';
   const initialItems = readCachedGet<ObligationDTO[]>(endpoint);
   const [items, setItems] = React.useState<ObligationDTO[]>(initialItems ?? []);
@@ -90,7 +92,9 @@ export function ObligationsLedgerView({ direction }: { direction: ObligationDire
           notes: String(form.get('notes') || ''),
         }),
       });
-      toast.success('Repayment recorded');
+      toast.success(
+        direction === 'lent' ? copy.toasts.repaymentReceived : copy.toasts.repaymentPaid,
+      );
       setRepayTarget(null);
       setRepayAmount('');
       triggerRefresh();
@@ -237,13 +241,11 @@ export function ObligationsLedgerView({ direction }: { direction: ObligationDire
             loadedStatus
               ? `No ${direction === 'lent' ? 'lending' : 'borrowing'} records match this status`
               : direction === 'lent'
-                ? 'No lending records found'
-                : 'No borrowing records found'
+                ? copy.people.emptyLendingTitle
+                : copy.people.emptyBorrowingTitle
           }
           description={
-            direction === 'lent'
-              ? 'Track money lent separately from expenses and settle via partial or full repayments.'
-              : 'Track borrowed money separately from income and record repayments accurately.'
+            direction === 'lent' ? copy.people.emptyLendingDesc : copy.people.emptyBorrowingDesc
           }
           action={
             <Button size="sm" onClick={() => openAction(direction === 'lent' ? 'lend' : 'borrow')}>

@@ -6,6 +6,7 @@ import { Dialog, SheetDialogContent } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input, Select, FieldLabel } from '@/components/ui/input';
 import { apiFetch } from '@/lib/api/client';
+import { paiseToRupeeString } from '@/lib/money/paise';
 import type { AccountDTO, CategoryDTO } from '@/types/finance';
 
 export function AccountEditor({
@@ -19,15 +20,22 @@ export function AccountEditor({
 }) {
   const { openAction } = useQuickActions();
   const [saving, setSaving] = React.useState(false);
+  const [accountType, setAccountType] = React.useState<string>(account?.type || 'bank');
+
+  React.useEffect(() => {
+    if (account) setAccountType(account.type);
+  }, [account]);
+
   const save = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!account || saving) return;
     const data = new FormData(event.currentTarget);
+    const payload = Object.fromEntries(data);
     setSaving(true);
     try {
       await apiFetch(`/api/accounts/${account.id}`, {
         method: 'PATCH',
-        body: JSON.stringify(Object.fromEntries(data)),
+        body: JSON.stringify(payload),
       });
       toast.success('Account updated');
       onSaved();
@@ -71,7 +79,12 @@ export function AccountEditor({
             </div>
             <div>
               <FieldLabel htmlFor="edit-account-type">Account type</FieldLabel>
-              <Select id="edit-account-type" name="type" defaultValue={account.type}>
+              <Select
+                id="edit-account-type"
+                name="type"
+                value={accountType}
+                onChange={(e) => setAccountType(e.target.value)}
+              >
                 {['bank', 'cash', 'upi', 'wallet', 'credit_card', 'investment'].map((type) => (
                   <option key={type} value={type}>
                     {type.replaceAll('_', ' ')}
@@ -99,6 +112,49 @@ export function AccountEditor({
                 maxLength={4}
               />
             </div>
+            {accountType === 'credit_card' && (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 border-t border-divider pt-3">
+                <div>
+                  <FieldLabel htmlFor="edit-account-limit" monoTag="INR">
+                    Credit limit
+                  </FieldLabel>
+                  <Input
+                    id="edit-account-limit"
+                    name="creditLimitRupees"
+                    inputMode="decimal"
+                    defaultValue={
+                      account.creditLimitPaise ? paiseToRupeeString(account.creditLimitPaise) : ''
+                    }
+                    placeholder="200000"
+                    className="font-mono tabular-nums"
+                  />
+                </div>
+                <div>
+                  <FieldLabel htmlFor="edit-account-bill-day">Statement day</FieldLabel>
+                  <Input
+                    id="edit-account-bill-day"
+                    name="billingDay"
+                    type="number"
+                    min={1}
+                    max={31}
+                    defaultValue={account.billingDay ?? ''}
+                    placeholder="15"
+                  />
+                </div>
+                <div>
+                  <FieldLabel htmlFor="edit-account-due-day">Due day</FieldLabel>
+                  <Input
+                    id="edit-account-due-day"
+                    name="dueDay"
+                    type="number"
+                    min={1}
+                    max={31}
+                    defaultValue={account.dueDay ?? ''}
+                    placeholder="5"
+                  />
+                </div>
+              </div>
+            )}
             <div className="flex justify-end gap-2">
               <Button type="button" variant="secondary" onClick={onClose}>
                 Cancel

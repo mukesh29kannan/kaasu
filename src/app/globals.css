@@ -139,14 +139,6 @@
     text-size-adjust: 100%;
   }
 
-  html.dark {
-    color-scheme: dark;
-  }
-
-  html.light {
-    color-scheme: light;
-  }
-
   body {
     @apply bg-background text-foreground antialiased selection:bg-foreground selection:text-background;
     font-family:
@@ -219,6 +211,14 @@
     min-height: 1.5em;
     margin: 0;
   }
+}
+
+html.dark {
+  color-scheme: dark;
+}
+
+html.light {
+  color-scheme: light;
 }
 
 @layer utilities {

@@ -7,6 +7,8 @@ import { MoneyDisplay } from '@/components/ui/money-display';
 import { CurrencyTicker } from '@/components/animata/ticker';
 import { SwipeButton } from '@/components/animata/swipe-button';
 import { useQuickActions } from '@/components/layout/quick-action-context';
+import { getVaultMoodLine } from '@/lib/copy/tanglish';
+import { useKaasuVibe } from '@/lib/copy/use-kaasu-vibe';
 import { balanceGrowth } from './growth';
 import type { DashboardSummaryDTO } from '@/types/finance';
 
@@ -21,12 +23,15 @@ function vaultTierLabel(paise: number): string {
 
 export function BalancePanel({ data }: { data: DashboardSummaryDTO }) {
   const { openAction } = useQuickActions();
+  const { vibe } = useKaasuVibe();
   const total = data.totalAvailableBalancePaise;
   const growth = balanceGrowth(total);
   const tier = vaultTierLabel(total);
+  const moodLine = getVaultMoodLine(vibe, total);
   const saved = data.currentMonthIncomePaise - data.currentMonthExpensePaise;
   const wide = Math.max(data.currentMonthIncomePaise, data.currentMonthExpensePaise) >= 10000000;
-  const visibleAccounts = data.accounts.slice(0, 3);
+  const liquidAccounts = data.accounts.filter((a) => a.type !== 'credit_card');
+  const visibleAccounts = liquidAccounts.slice(0, 3);
 
   return (
     <section className="grove" aria-label="Account overview">
@@ -37,7 +42,7 @@ export function BalancePanel({ data }: { data: DashboardSummaryDTO }) {
             <p className="vault-eyebrow">Available balance</p>
             <span className="vault-rule" aria-hidden="true" />
             <span className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.16em] text-foreground-muted">
-              {data.accounts.length} {data.accounts.length === 1 ? 'account' : 'accounts'}
+              {liquidAccounts.length} {liquidAccounts.length === 1 ? 'account' : 'accounts'}
             </span>
           </div>
 
@@ -62,7 +67,7 @@ export function BalancePanel({ data }: { data: DashboardSummaryDTO }) {
                   Borrowing so obligations are never hidden.
                 </p>
                 <div className="divide-y divide-divider border border-border bg-background px-3.5 text-foreground">
-                  {data.accounts.map((account) => (
+                  {liquidAccounts.map((account) => (
                     <Link
                       key={account.id}
                       href={'/activity?accountId=' + account.id}
@@ -81,6 +86,7 @@ export function BalancePanel({ data }: { data: DashboardSummaryDTO }) {
               </div>
             </SheetDialogContent>
           </Dialog>
+          <p className="mt-2.5 text-xs text-foreground-muted leading-snug max-w-sm">{moodLine}</p>
         </div>
 
         {/* Right: CRED Option A Pure Vault Monolith Card */}
@@ -113,12 +119,12 @@ export function BalancePanel({ data }: { data: DashboardSummaryDTO }) {
                   />
                 </Link>
               ))}
-              {data.accounts.length > 3 && (
+              {liquidAccounts.length > 3 && (
                 <Link
                   href="/settings"
                   className="pt-2 inline-flex items-center gap-1 font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-foreground-muted hover:text-foreground"
                 >
-                  +{data.accounts.length - 3} more accounts <ArrowRight size={11} />
+                  +{liquidAccounts.length - 3} more accounts <ArrowRight size={11} />
                 </Link>
               )}
             </div>

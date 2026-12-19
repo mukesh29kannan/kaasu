@@ -11,6 +11,9 @@ export interface IAccount extends Document {
   currency: 'INR';
   institution?: string;
   last4?: string;
+  creditLimitPaise?: number | null;
+  billingDay?: number | null;
+  dueDay?: number | null;
   isDefault: boolean;
   isArchived: boolean;
   createdAt: Date;
@@ -71,6 +74,33 @@ const AccountSchema = new Schema<IAccount>(
       type: String,
       trim: true,
       maxlength: 4,
+    },
+    creditLimitPaise: {
+      type: Number,
+      default: null,
+      validate: {
+        validator: (v: number | null | undefined) =>
+          v === null || v === undefined || (Number.isSafeInteger(v) && v >= 0),
+        message: 'creditLimitPaise must be a non-negative safe integer',
+      },
+    },
+    billingDay: {
+      type: Number,
+      default: null,
+      validate: {
+        validator: (v: number | null | undefined) =>
+          v === null || v === undefined || (Number.isInteger(v) && v >= 1 && v <= 31),
+        message: 'billingDay must be between 1 and 31',
+      },
+    },
+    dueDay: {
+      type: Number,
+      default: null,
+      validate: {
+        validator: (v: number | null | undefined) =>
+          v === null || v === undefined || (Number.isInteger(v) && v >= 1 && v <= 31),
+        message: 'dueDay must be between 1 and 31',
+      },
     },
     isDefault: {
       type: Boolean,

@@ -1,4 +1,9 @@
-import type { ObligationDirection, ObligationStatus, TransactionType } from '@/types/finance';
+import type {
+  AccountType,
+  ObligationDirection,
+  ObligationStatus,
+  TransactionType,
+} from '@/types/finance';
 import {
   addPaise,
   assertNonNegativePaise,
@@ -7,7 +12,7 @@ import {
   subtractPaise,
   sumPaise,
 } from './paise';
-import { getDayBoundsInTz } from '@/lib/utils/date';
+import { getDayBoundsInTz, toZonedDate } from '@/lib/utils/date';
 
 export interface LedgerTransactionLike {
   type: TransactionType;
@@ -22,8 +27,10 @@ export interface LedgerTransactionLike {
 
 export interface AccountLike {
   id: string;
+  type?: AccountType;
   openingBalancePaise: number;
   currentBalancePaise: number;
+  creditLimitPaise?: number | null;
   isArchived?: boolean;
 }
 
@@ -138,14 +145,130 @@ export function calculateAccountBalance(
 }
 
 /**
- * Total available cash balance across all non-archived accounts.
+ * Total available liquid cash balance across all non-archived, non-credit-card accounts.
+ * Credit card debt is tracked separately so swiping a card does not falsely shrink bank cash
+ * before the card bill is actually paid.
  */
 export function calculateTotalCashBalance(accounts: readonly AccountLike[]): number {
   return sumPaise(
     accounts
-      .filter((acc) => !acc.isArchived)
+      .filter((acc) => !acc.isArchived && acc.type !== 'credit_card')
       .map((acc) => assertSafePaise(acc.currentBalancePaise, 'Account balance')),
   );
+}
+
+/**
+ * Returns the outstanding bill due on a credit card (positive integer paise).
+ * Spending on a credit card drives currentBalancePaise negative; paying the bill drives it back toward 0.
+ */
+export function getCreditCardOutstandingPaise(currentBalancePaise: number): number {
+  const safe = assertSafePaise(currentBalancePaise, 'Credit card balance');
+  return safe < 0 ? -safe : 0;
+}
+
+/**
+ * Returns the remaining available credit limit on a credit card, or null if no limit is configured.
+ */
+export function getCreditCardAvailableLimitPaise(
+  creditLimitPaise: number | null | undefined,
+  currentBalancePaise: number,
+): number | null {
+  if (creditLimitPaise === null || creditLimitPaise === undefined) return null;
+  const limit = assertNonNegativePaise(creditLimitPaise, 'Credit limit');
+  const safeBal = assertSafePaise(currentBalancePaise, 'Credit card balance');
+  return Math.max(0, addPaise(limit, safeBal));
+}
+
+/**
+ * Returns credit utilization percentage (0..100+), or null if no positive credit limit is set.
+ */
+export function getCreditCardUtilizationPercent(
+  creditLimitPaise: number | null | undefined,
+  currentBalancePaise: number,
+): number | null {
+  if (creditLimitPaise === null || creditLimitPaise === undefined || creditLimitPaise <= 0) {
+    return null;
+  }
+  const due = getCreditCardOutstandingPaise(currentBalancePaise);
+  return Math.round((due / creditLimitPaise) * 100);
+}
+
+export interface CreditCardSummary {
+  activeCardCount: number;
+  totalOutstandingPaise: number;
+  totalCreditLimitPaise: number;
+  totalAvailableLimitPaise: number | null;
+  utilizationPercent: number | null;
+}
+
+/**
+ * Aggregates active credit card dues, limits, and overall utilization in integer paise.
+ */
+export function calculateCreditCardSummary(accounts: readonly AccountLike[]): CreditCardSummary {
+  const cards = accounts.filter((acc) => !acc.isArchived && acc.type === 'credit_card');
+  let totalOutstandingPaise = 0;
+  let totalCreditLimitPaise = 0;
+  let hasAnyLimit = false;
+
+  for (const card of cards) {
+    totalOutstandingPaise = addPaise(
+      totalOutstandingPaise,
+      getCreditCardOutstandingPaise(card.currentBalancePaise),
+    );
+    if (typeof card.creditLimitPaise === 'number' && card.creditLimitPaise > 0) {
+      hasAnyLimit = true;
+      totalCreditLimitPaise = addPaise(totalCreditLimitPaise, card.creditLimitPaise);
+    }
+  }
+
+  return {
+    activeCardCount: cards.length,
+    totalOutstandingPaise,
+    totalCreditLimitPaise,
+    totalAvailableLimitPaise: hasAnyLimit
+      ? Math.max(0, subtractPaise(totalCreditLimitPaise, totalOutstandingPaise))
+      : null,
+    utilizationPercent:
+      hasAnyLimit && totalCreditLimitPaise > 0
+        ? Math.round((totalOutstandingPaise / totalCreditLimitPaise) * 100)
+        : null,
+  };
+}
+
+/**
+ * Computes the next upcoming payment due date (and days remaining) for a card's monthly dueDay (1..31) in IST.
+ */
+export function getNextCardDueInfo(
+  dueDay: number | null | undefined,
+  now: Date = new Date(),
+): { dueDate: Date; daysUntilDue: number } | null {
+  if (!dueDay || !Number.isInteger(dueDay) || dueDay < 1 || dueDay > 31) return null;
+  const zoned = toZonedDate(now);
+  const year = zoned.getFullYear();
+  const month = zoned.getMonth();
+  const todayDay = zoned.getDate();
+
+  const clampDay = (y: number, m: number, d: number) =>
+    Math.min(d, new Date(y, m + 1, 0).getDate());
+
+  const thisMonthDay = clampDay(year, month, dueDay);
+  let targetYear = year;
+  let targetMonth = month;
+  let targetDay = thisMonthDay;
+
+  if (thisMonthDay < todayDay) {
+    targetMonth = month + 1;
+    if (targetMonth > 11) {
+      targetMonth = 0;
+      targetYear += 1;
+    }
+    targetDay = clampDay(targetYear, targetMonth, dueDay);
+  }
+
+  const startOfToday = new Date(year, month, todayDay);
+  const dueDate = new Date(targetYear, targetMonth, targetDay);
+  const daysUntilDue = Math.round((dueDate.getTime() - startOfToday.getTime()) / 86_400_000);
+  return { dueDate, daysUntilDue };
 }
 
 /**

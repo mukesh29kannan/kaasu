@@ -26,6 +26,7 @@ import { FieldLabel, Input, Select } from '@/components/ui/input';
 import { MoneyDisplay } from '@/components/ui/money-display';
 import { ErrorState, ListSkeleton } from '@/components/ui/states';
 import { useQuickActions } from '@/components/layout/quick-action-context';
+import { useKaasuVibe } from '@/lib/copy/use-kaasu-vibe';
 import { apiFetch, invalidateApiCache, readCachedGet } from '@/lib/api/client';
 import { paiseToRupeeString } from '@/lib/money/paise';
 import type { UserSettingsDTO } from '@/services/settings.service';
@@ -43,6 +44,7 @@ const CATEGORY_SWATCHES = [
 export default function SettingsPage() {
   const confirm = useConfirm();
   const { update: updateSession } = useSession();
+  const { vibe, setVibe } = useKaasuVibe();
   const [editingAccount, setEditingAccount] = React.useState<AccountDTO | null>(null);
   const [editingCategory, setEditingCategory] = React.useState<CategoryDTO | null>(null);
   const [showArchived, setShowArchived] = React.useState(false);
@@ -292,6 +294,50 @@ export default function SettingsPage() {
                   placeholder="e.g. 50000"
                   className="font-mono tabular-nums"
                 />
+              </div>
+            </div>
+
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border border-border bg-background px-4 py-3">
+              <div>
+                <p className="cred-kicker">KAASU VIBE</p>
+                <p className="text-xs text-foreground-secondary mt-1">
+                  {vibe === 'tanglish'
+                    ? 'Subtle Tamil & Tanglish microcopy ON — financial labels stay crystal clear.'
+                    : 'Formal English microcopy across greetings, toasts, and empty states.'}
+                </p>
+              </div>
+              <div
+                role="group"
+                aria-label="Kaasu language vibe"
+                className="inline-flex border border-border bg-surface p-0.5 self-start sm:self-auto shrink-0"
+              >
+                {(
+                  [
+                    { id: 'tanglish', label: 'Tanglish' },
+                    { id: 'classic', label: 'Classic' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    aria-pressed={vibe === opt.id}
+                    onClick={() => {
+                      setVibe(opt.id);
+                      toast.success(
+                        opt.id === 'tanglish'
+                          ? 'Tanglish mode ON — vaanga boss!'
+                          : 'Switched to Classic English',
+                      );
+                    }}
+                    className={`px-3 py-1.5 font-mono text-[10.5px] font-bold uppercase tracking-[0.12em] transition-colors ${
+                      vibe === opt.id
+                        ? 'bg-foreground text-background'
+                        : 'text-foreground-secondary hover:text-foreground'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
               </div>
             </div>
 
