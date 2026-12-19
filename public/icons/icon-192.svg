@@ -1,6 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192" width="192" height="192">
-  <rect width="192" height="192" rx="38" fill="#214d3c"/>
-  <rect x="14" y="14" width="164" height="164" rx="28" fill="#171717" stroke="#b9d9ad" stroke-opacity="0.45" stroke-width="2.5"/>
-  <text x="96" y="124" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="88" font-weight="700" fill="#F5F5F0">₹</text>
-  <rect x="64" y="146" width="64" height="3.5" rx="1.75" fill="#b9d9ad"/>
+  <rect width="192" height="192" fill="#0A0A0A" rx="12"/>
+  <rect x="21" y="21" width="150" height="150" fill="#111111" stroke="#2C2C2C" stroke-width="2"/>
+  <path d="M21 38 V21 H38" fill="none" stroke="#FFFFFF" stroke-width="2.8"/>
+  <path d="M154 171 H171 V154" fill="none" stroke="#FFFFFF" stroke-width="2.8"/>
+  <text x="96" y="125" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="92" font-weight="700" letter-spacing="-0.03em" fill="#FFFFFF">K.</text>
 </svg>

@@ -1,12 +1,25 @@
-import { BrandSpinner } from '@/components/ui/states';
-
 export default function RootLoading() {
   return (
-    <main className="min-h-dvh flex flex-col items-center justify-center gap-3.5 px-6 bg-background text-foreground">
-      <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-primary/25 bg-primary/10">
-        <BrandSpinner size="md" />
+    <main
+      role="status"
+      aria-label="Loading Kaasu"
+      className="min-h-dvh flex flex-col items-center justify-between px-6 py-14 bg-background text-foreground safe-top safe-bottom"
+    >
+      <div aria-hidden="true" />
+      <div className="flex flex-col items-center gap-6">
+        <div className="kaasu-launch-frame">
+          <div className="kaasu-launch-monogram">K.</div>
+        </div>
+        <span className="font-editorial text-[1.85rem] font-bold leading-none tracking-[-0.025em] text-foreground">
+          kaasu.
+        </span>
+        <div className="kaasu-launch-track" aria-hidden="true">
+          <div className="kaasu-launch-bar" />
+        </div>
       </div>
-      <p className="text-xs font-medium text-foreground-secondary">Loading Kaasu…</p>
+      <p className="font-mono text-[10px] font-bold uppercase tracking-[0.26em] text-foreground-muted">
+        PRIVATE LEDGER · INR
+      </p>
     </main>
   );
 }

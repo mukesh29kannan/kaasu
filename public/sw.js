@@ -1,5 +1,5 @@
 /* Only public, versioned assets are cached. Never financial HTML, API data, or RSC payloads. */
-const CACHE_NAME = 'kaasu-public-v4';
+const CACHE_NAME = 'kaasu-public-v5';
 const OFFLINE_URL = '/offline';
 const PUBLIC_ASSETS = [OFFLINE_URL, '/manifest.json', '/icons/icon-192.png', '/icons/icon-512.png', '/icons/apple-touch-icon.png'];
 self.addEventListener('install', event => {
@@ -29,7 +29,7 @@ self.addEventListener('fetch', event => {
     return;
   }
   // RSC responses contain private data, so only this explicit public asset allowlist is cached.
-  if (url.pathname.startsWith('/_next/static/') || url.pathname.startsWith('/icons/') || url.pathname === '/manifest.json') {
+  if (url.pathname.startsWith('/_next/static/') || url.pathname.startsWith('/icons/') || url.pathname.startsWith('/splash/') || url.pathname === '/manifest.json') {
     event.respondWith((async () => {
       const cache = await caches.open(CACHE_NAME);
       const cached = await cache.match(request);
