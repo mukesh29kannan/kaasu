@@ -91,20 +91,22 @@ jobs:
           KAASU_UPLOAD_STORE_PASSWORD=${ANDROID_KEYSTORE_PASSWORD}
           KAASU_UPLOAD_KEY_PASSWORD=${ANDROID_KEY_PASSWORD}
           EOF
-          node -e "
-            const fs = require('fs');
-            let g = fs.readFileSync('app/build.gradle', 'utf8');
-            const releaseBlock = \`
-        release {
-            storeFile file(KAASU_UPLOAD_STORE_FILE)
-            storePassword KAASU_UPLOAD_STORE_PASSWORD
-            keyAlias KAASU_UPLOAD_KEY_ALIAS
-            keyPassword KAASU_UPLOAD_KEY_PASSWORD
-        }\`;
-            g = g.replace(/(signingConfigs\s*\{)/, '\$1' + releaseBlock);
-            g = g.replace(/(release\s*\{[\s\S]*?)signingConfig signingConfigs\.debug/, '\$1signingConfig signingConfigs.release');
-            fs.writeFileSync('app/build.gradle', g);
-          "
+          node -e '
+            const fs = require("fs");
+            let g = fs.readFileSync("app/build.gradle", "utf8");
+            const releaseBlock = [
+              "",
+              "        release {",
+              "            storeFile file(KAASU_UPLOAD_STORE_FILE)",
+              "            storePassword KAASU_UPLOAD_STORE_PASSWORD",
+              "            keyAlias KAASU_UPLOAD_KEY_ALIAS",
+              "            keyPassword KAASU_UPLOAD_KEY_PASSWORD",
+              "        }",
+            ].join("\n");
+            g = g.replace(/(signingConfigs\s*\{)/, "$1" + releaseBlock);
+            g = g.replace(/(release\s*\{[\s\S]*?)signingConfig signingConfigs\.debug/, "$1signingConfig signingConfigs.release");
+            fs.writeFileSync("app/build.gradle", g);
+          '
 
       - name: Build Android Release Artifact
         working-directory: mobile/android
