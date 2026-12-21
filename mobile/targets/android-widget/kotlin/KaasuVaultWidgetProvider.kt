@@ -1,4 +1,4 @@
-package __PACKAGE_NAME__.widget
+package __KOTLIN_PACKAGE__.widget
 
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
@@ -9,7 +9,7 @@ import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
 import android.widget.RemoteViews
-import __PACKAGE_NAME__.R
+import __KOTLIN_PACKAGE__.R
 
 class KaasuVaultWidgetProvider : AppWidgetProvider() {
 

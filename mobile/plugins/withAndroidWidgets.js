@@ -10,8 +10,46 @@ const {
 
 const DEFAULT_PACKAGE = 'in.kaasu.app';
 
+const KOTLIN_KEYWORDS = new Set([
+  'as',
+  'break',
+  'class',
+  'continue',
+  'do',
+  'else',
+  'false',
+  'for',
+  'fun',
+  'if',
+  'in',
+  'interface',
+  'is',
+  'null',
+  'object',
+  'package',
+  'return',
+  'super',
+  'this',
+  'throw',
+  'true',
+  'try',
+  'typealias',
+  'typeof',
+  'val',
+  'var',
+  'when',
+  'while',
+]);
+
 function getAndroidPackage(config) {
   return config.android?.package || DEFAULT_PACKAGE;
+}
+
+function sanitizeKotlinPackage(packageName) {
+  return packageName
+    .split('.')
+    .map((segment) => (KOTLIN_KEYWORDS.has(segment) ? `\`${segment}\`` : segment))
+    .join('.');
 }
 
 function copyDirRecursive(srcDir, destDir) {
@@ -126,13 +164,14 @@ function withWidgetManifest(config) {
 function withWidgetMainApplication(config) {
   return withMainApplication(config, (modConfig) => {
     const pkg = getAndroidPackage(modConfig);
+    const ktPkg = sanitizeKotlinPackage(pkg);
     let contents = modConfig.modResults.contents;
     const isKotlin = modConfig.modResults.language === 'kt';
     const importLine = isKotlin
-      ? `import ${pkg}.widget.KaasuWidgetPackage`
+      ? `import ${ktPkg}.widget.KaasuWidgetPackage`
       : `import ${pkg}.widget.KaasuWidgetPackage;`;
 
-    if (!contents.includes(`${pkg}.widget.KaasuWidgetPackage`)) {
+    if (!contents.includes('.widget.KaasuWidgetPackage')) {
       contents = contents.replace(
         /^(package\s+[^\n]+\n)/m,
         `$1${importLine}\n`,
@@ -170,6 +209,7 @@ function withWidgetNativeFiles(config) {
     'android',
     async (modConfig) => {
       const pkg = getAndroidPackage(modConfig);
+      const ktPkg = sanitizeKotlinPackage(pkg);
       const projectRoot = modConfig.modRequest.projectRoot;
       const androidRoot = modConfig.modRequest.platformProjectRoot;
       const templateRoot = path.join(projectRoot, 'targets', 'android-widget');
@@ -185,7 +225,10 @@ function withWidgetNativeFiles(config) {
       for (const fileName of fs.readdirSync(kotlinSrcDir)) {
         if (!fileName.endsWith('.kt')) continue;
         const raw = fs.readFileSync(path.join(kotlinSrcDir, fileName), 'utf8');
-        const rendered = raw.replace(/__PACKAGE_NAME__/g, pkg);
+        const rendered = raw
+          .replace(/__KOTLIN_PACKAGE__/g, ktPkg)
+          .replace(/__RAW_PACKAGE__/g, pkg)
+          .replace(/__PACKAGE_NAME__/g, ktPkg);
         fs.writeFileSync(path.join(kotlinDestDir, fileName), rendered, 'utf8');
       }
 

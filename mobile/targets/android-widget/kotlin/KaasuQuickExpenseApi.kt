@@ -1,4 +1,4 @@
-package __PACKAGE_NAME__.widget
+package __KOTLIN_PACKAGE__.widget
 
 import android.content.Context
 import org.json.JSONObject

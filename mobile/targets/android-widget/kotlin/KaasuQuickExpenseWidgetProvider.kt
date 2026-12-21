@@ -1,4 +1,4 @@
-package __PACKAGE_NAME__.widget
+package __KOTLIN_PACKAGE__.widget
 
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
@@ -10,7 +10,7 @@ import android.graphics.Color
 import android.net.Uri
 import android.view.View
 import android.widget.RemoteViews
-import __PACKAGE_NAME__.R
+import __KOTLIN_PACKAGE__.R
 
 class KaasuQuickExpenseWidgetProvider : AppWidgetProvider() {
 
@@ -97,10 +97,10 @@ class KaasuQuickExpenseWidgetProvider : AppWidgetProvider() {
     }
 
     companion object {
-        const val ACTION_ADD_AMOUNT = "__PACKAGE_NAME__.widget.ACTION_ADD_AMOUNT"
-        const val ACTION_CLEAR_DRAFT = "__PACKAGE_NAME__.widget.ACTION_CLEAR_DRAFT"
-        const val ACTION_CYCLE_CATEGORY = "__PACKAGE_NAME__.widget.ACTION_CYCLE_CATEGORY"
-        const val ACTION_LOG_EXPENSE = "__PACKAGE_NAME__.widget.ACTION_LOG_EXPENSE"
+        const val ACTION_ADD_AMOUNT = "__RAW_PACKAGE__.widget.ACTION_ADD_AMOUNT"
+        const val ACTION_CLEAR_DRAFT = "__RAW_PACKAGE__.widget.ACTION_CLEAR_DRAFT"
+        const val ACTION_CYCLE_CATEGORY = "__RAW_PACKAGE__.widget.ACTION_CYCLE_CATEGORY"
+        const val ACTION_LOG_EXPENSE = "__RAW_PACKAGE__.widget.ACTION_LOG_EXPENSE"
         const val EXTRA_AMOUNT = "extra_amount_rupees"
 
         private val COLOR_INK = Color.parseColor("#FFFFFF")
