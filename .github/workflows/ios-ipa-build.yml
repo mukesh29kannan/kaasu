@@ -1,4 +1,4 @@
-name: Build Native React Native iOS IPA (Unsigned)
+name: iOS IPA Build
 
 on:
   workflow_dispatch:
@@ -147,9 +147,9 @@ jobs:
           zip -qry Kaasu-Native.ipa Payload
           ls -lh Kaasu-Native.ipa
 
-      - name: Upload Kaasu-Native.ipa artifact
+      - name: Upload Kaasu-iOS-IPA artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Kaasu-Native-unsigned-ipa
+          name: Kaasu-iOS-IPA
           path: mobile/ios/Kaasu-Native.ipa
           retention-days: 30

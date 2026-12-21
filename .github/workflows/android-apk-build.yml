@@ -1,4 +1,4 @@
-name: Build Native React Native Android APK
+name: Android APK Build
 
 on:
   workflow_dispatch:
@@ -124,18 +124,18 @@ jobs:
             ls -lh Kaasu-Native-Android.apk
           fi
 
-      - name: Upload Kaasu-Native-Android.apk artifact
+      - name: Upload Kaasu-Android-APK artifact
         if: ${{ (github.event.inputs.build_format || 'apk') == 'apk' }}
         uses: actions/upload-artifact@v4
         with:
-          name: Kaasu-Native-android-apk
+          name: Kaasu-Android-APK
           path: mobile/android/Kaasu-Native-Android.apk
           retention-days: 30
 
-      - name: Upload Kaasu-Native-Android.aab artifact
+      - name: Upload Kaasu-Android-AAB artifact
         if: ${{ github.event.inputs.build_format == 'aab' }}
         uses: actions/upload-artifact@v4
         with:
-          name: Kaasu-Native-android-aab
+          name: Kaasu-Android-AAB
           path: mobile/android/Kaasu-Native-Android.aab
           retention-days: 30
