@@ -44,6 +44,56 @@ const CHART_PALETTE = [
   'hsl(var(--chart-6))',
 ];
 
+interface CategoryTooltipEntry {
+  name?: string;
+  value?: number;
+  payload?: {
+    categoryName?: string;
+    totalPaise?: number;
+    percentage?: number;
+    fill?: string;
+  };
+}
+
+function CategoryPieTooltip({
+  active,
+  payload,
+}: {
+  active?: boolean;
+  payload?: CategoryTooltipEntry[];
+}) {
+  const item = payload?.[0];
+  if (!active || !item) return null;
+  const entry = item.payload;
+  const label = entry?.categoryName ?? item.name ?? '';
+  const amountPaise = Number(entry?.totalPaise ?? item.value ?? 0);
+  const percentage = entry?.percentage;
+  const swatchColor = entry?.fill;
+
+  return (
+    <div
+      className="border border-border-strong bg-surface px-3 py-2 text-xs text-foreground"
+      style={{ boxShadow: '3px 3px 0 0 hsl(var(--neopop-plinth-subtle))' }}
+    >
+      <div className="flex items-center gap-2">
+        {swatchColor && (
+          <span
+            className="h-2 w-2 shrink-0 rounded-none"
+            style={{ backgroundColor: swatchColor }}
+          />
+        )}
+        <span className="font-medium text-foreground">{label}</span>
+      </div>
+      <div className="mt-1 flex items-baseline gap-1.5 tabular-nums">
+        <span className="font-mono font-semibold text-foreground">{formatPaise(amountPaise)}</span>
+        {typeof percentage === 'number' && (
+          <span className="font-mono text-[11px] text-foreground-muted">({percentage}%)</span>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export default function InsightsPage() {
   const { refreshCounter } = useQuickActions();
   const { copy } = useKaasuVibe();
@@ -498,16 +548,7 @@ export default function InsightsPage() {
                           />
                         ))}
                       </Pie>
-                      <Tooltip
-                        formatter={(value: number) => formatPaise(Number(value))}
-                        contentStyle={{
-                          backgroundColor: 'hsl(var(--surface))',
-                          borderColor: 'hsl(var(--border))',
-                          borderRadius: '0.6rem',
-                          fontSize: '12px',
-                          color: 'hsl(var(--foreground))',
-                        }}
-                      />
+                      <Tooltip content={<CategoryPieTooltip />} />
                     </PieChart>
                   </ResponsiveContainer>
                 </div>
@@ -588,10 +629,12 @@ export default function InsightsPage() {
                       contentStyle={{
                         backgroundColor: 'hsl(var(--surface))',
                         borderColor: 'hsl(var(--border-strong))',
-                        borderRadius: '0.75rem',
+                        borderRadius: '0px',
                         fontSize: '12px',
                         color: 'hsl(var(--foreground))',
                       }}
+                      itemStyle={{ color: 'hsl(var(--foreground))' }}
+                      labelStyle={{ color: 'hsl(var(--foreground-muted))' }}
                     />
                     <Area
                       type="monotone"

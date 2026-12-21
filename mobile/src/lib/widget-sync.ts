@@ -5,14 +5,17 @@ import Constants from 'expo-constants';
 import * as FileSystem from 'expo-file-system';
 import * as SecureStore from 'expo-secure-store';
 import { ExtensionStorage } from '@bacons/apple-targets';
+import { apiFetch, getApiBaseUrl, getAuthToken } from '@/lib/api';
 import { calculateCreditCardSummary, formatPaise, getIstNow } from '@/lib/paise';
 import { getVaultTier } from '@/lib/tanglish';
-import type { DashboardSummaryDTO } from '@/types/finance';
+import type { CategoryDTO, DashboardSummaryDTO } from '@/types/finance';
 
 const WIDGET_SNAPSHOT_KEY = 'kaasu_widget_snapshot';
+const WIDGET_QUICK_CONFIG_KEY = 'kaasu_widget_quick_config';
+const WIDGET_AUTH_TOKEN_KEY = 'kaasu_widget_auth_token';
 const WIDGET_KEYCHAIN_SERVICE = 'in.kaasu.widget';
 const WIDGET_PRIVACY_KEY = 'kaasu_widget_hide_balances';
-const WIDGET_KIND = 'KaasuVaultWidget';
+const WIDGET_KINDS = ['KaasuVaultWidget', 'KaasuQuickExpenseWidget'] as const;
 const DEFAULT_APP_GROUP = 'group.in.kaasu.native';
 
 const BASE64_ALPHABET =
@@ -42,7 +45,24 @@ export interface WidgetSnapshotPayload {
   hasCardDue: boolean;
   updatedAt: string;
   isSignedIn: boolean;
+  updatedAtEpochMs?: number;
 }
+
+export interface WidgetQuickCategory {
+  id: string;
+  name: string;
+}
+
+export interface WidgetQuickConfigPayload {
+  apiBaseUrl: string;
+  defaultAccountId: string;
+  defaultAccountName: string;
+  categories: WidgetQuickCategory[];
+  isSignedIn: boolean;
+  updatedAtEpochMs: number;
+}
+
+let cachedExpenseCategories: WidgetQuickCategory[] = [];
 
 function decodeBase64ToLatin1(input: string): string {
   const clean = input.replace(/[^A-Za-z0-9+/=]/g, '');
@@ -200,22 +220,27 @@ async function getKeychainAccessGroups(): Promise<string[]> {
   return Array.from(groups);
 }
 
-async function writeSnapshotToWidget(payload: WidgetSnapshotPayload): Promise<void> {
-  if (Platform.OS !== 'ios') return;
-  const serialized = JSON.stringify(payload);
+async function writeSharedValue(
+  key: string,
+  serialized: string,
+  options: { keychainOnly?: boolean } = {},
+): Promise<{ wroteAppGroup: boolean; wroteKeychain: boolean }> {
+  if (Platform.OS !== 'ios') return { wroteAppGroup: false, wroteKeychain: false };
   const [groupIds, keychainGroups] = await Promise.all([
-    getAppGroupIds(),
+    options.keychainOnly ? Promise.resolve<string[]>([]) : getAppGroupIds(),
     getKeychainAccessGroups(),
   ]);
 
   let wroteAppGroup = false;
-  for (const groupId of groupIds) {
-    try {
-      const storage = new ExtensionStorage(groupId);
-      storage.set(WIDGET_SNAPSHOT_KEY, serialized);
-      wroteAppGroup = true;
-    } catch {
-      // Ignore if suite is unavailable on this device
+  if (!options.keychainOnly) {
+    for (const groupId of groupIds) {
+      try {
+        const storage = new ExtensionStorage(groupId);
+        storage.set(key, serialized);
+        wroteAppGroup = true;
+      } catch {
+        // Ignore if suite is unavailable on this device
+      }
     }
   }
 
@@ -223,7 +248,7 @@ async function writeSnapshotToWidget(payload: WidgetSnapshotPayload): Promise<vo
   let wroteKeychain = false;
   for (const accessGroup of keychainGroups) {
     try {
-      await SecureStore.setItemAsync(WIDGET_SNAPSHOT_KEY, serialized, {
+      await SecureStore.setItemAsync(key, serialized, {
         keychainService: WIDGET_KEYCHAIN_SERVICE,
         accessGroup,
         keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY,
@@ -237,7 +262,7 @@ async function writeSnapshotToWidget(payload: WidgetSnapshotPayload): Promise<vo
   // Fallback default keychain write (no explicit accessGroup)
   if (!wroteKeychain) {
     try {
-      await SecureStore.setItemAsync(WIDGET_SNAPSHOT_KEY, serialized, {
+      await SecureStore.setItemAsync(key, serialized, {
         keychainService: WIDGET_KEYCHAIN_SERVICE,
         keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY,
       });
@@ -246,6 +271,61 @@ async function writeSnapshotToWidget(payload: WidgetSnapshotPayload): Promise<vo
       // Non-blocking
     }
   }
+
+  return { wroteAppGroup, wroteKeychain };
+}
+
+async function deleteSharedKeychainValue(key: string): Promise<void> {
+  if (Platform.OS !== 'ios') return;
+  const keychainGroups = await getKeychainAccessGroups();
+  for (const accessGroup of keychainGroups) {
+    try {
+      await SecureStore.deleteItemAsync(key, {
+        keychainService: WIDGET_KEYCHAIN_SERVICE,
+        accessGroup,
+      });
+    } catch {
+      // Ignore missing key
+    }
+  }
+  try {
+    await SecureStore.deleteItemAsync(key, {
+      keychainService: WIDGET_KEYCHAIN_SERVICE,
+    });
+  } catch {
+    // Ignore missing key
+  }
+}
+
+function reloadAllWidgets(): void {
+  if (Platform.OS !== 'ios') return;
+  for (const kind of WIDGET_KINDS) {
+    try {
+      ExtensionStorage.reloadWidget(kind);
+    } catch {
+      // Non-blocking
+    }
+  }
+  try {
+    ExtensionStorage.reloadWidget();
+  } catch {
+    // Non-blocking
+  }
+}
+
+export async function syncWidgetAuthToken(token: string | null): Promise<void> {
+  if (Platform.OS !== 'ios') return;
+  if (token) {
+    await writeSharedValue(WIDGET_AUTH_TOKEN_KEY, token, { keychainOnly: true });
+  } else {
+    await deleteSharedKeychainValue(WIDGET_AUTH_TOKEN_KEY);
+  }
+}
+
+async function writeSnapshotToWidget(payload: WidgetSnapshotPayload): Promise<void> {
+  if (Platform.OS !== 'ios') return;
+  const serialized = JSON.stringify(payload);
+  const { wroteAppGroup, wroteKeychain } = await writeSharedValue(WIDGET_SNAPSHOT_KEY, serialized);
 
   lastSyncInfo = {
     channel:
@@ -259,15 +339,26 @@ async function writeSnapshotToWidget(payload: WidgetSnapshotPayload): Promise<vo
     updatedAt: payload.updatedAt,
   };
 
+  reloadAllWidgets();
+}
+
+async function writeQuickConfigToWidget(config: WidgetQuickConfigPayload): Promise<void> {
+  if (Platform.OS !== 'ios') return;
+  await writeSharedValue(WIDGET_QUICK_CONFIG_KEY, JSON.stringify(config));
+  reloadAllWidgets();
+}
+
+async function loadQuickExpenseCategories(): Promise<WidgetQuickCategory[]> {
   try {
-    ExtensionStorage.reloadWidget(WIDGET_KIND);
+    const list = await apiFetch<CategoryDTO[]>('/api/categories');
+    const expenseCats = list
+      .filter((c) => !c.isArchived && c.kind === 'expense')
+      .slice(0, 8)
+      .map((c) => ({ id: c.id, name: c.name }));
+    cachedExpenseCategories = expenseCats;
+    return expenseCats;
   } catch {
-    // Non-blocking
-  }
-  try {
-    ExtensionStorage.reloadWidget();
-  } catch {
-    // Non-blocking
+    return cachedExpenseCategories;
   }
 }
 
@@ -296,11 +387,34 @@ export async function syncDashboardToWidget(
   showPaise: boolean,
 ): Promise<void> {
   if (Platform.OS !== 'ios') return;
-  const hidden = await getHideWidgetBalances();
+  const [hidden, categories] = await Promise.all([
+    getHideWidgetBalances(),
+    loadQuickExpenseCategories(),
+  ]);
   const cardSummary = calculateCreditCardSummary(summary.accounts);
   const ist = getIstNow();
   const hh = String(ist.getHours()).padStart(2, '0');
   const mm = String(ist.getMinutes()).padStart(2, '0');
+  const nowMs = Date.now();
+
+  const activeAccounts = summary.accounts.filter((a) => !a.isArchived);
+  const liquidAccounts = activeAccounts.filter((a) => a.type !== 'credit_card');
+  const defaultAccount =
+    liquidAccounts.find((a) => a.isDefault) || liquidAccounts[0] || activeAccounts[0] || null;
+
+  const token = getAuthToken();
+  if (token) {
+    void syncWidgetAuthToken(token);
+  }
+
+  await writeQuickConfigToWidget({
+    apiBaseUrl: getApiBaseUrl(),
+    defaultAccountId: defaultAccount?.id ?? '',
+    defaultAccountName: defaultAccount?.name ?? 'Default',
+    categories,
+    isSignedIn: true,
+    updatedAtEpochMs: nowMs,
+  });
 
   if (hidden) {
     await writeSnapshotToWidget({
@@ -312,6 +426,7 @@ export async function syncDashboardToWidget(
       hasCardDue: cardSummary.totalOutstandingPaise > 0,
       updatedAt: `SYNCED ${hh}:${mm}`,
       isSignedIn: true,
+      updatedAtEpochMs: nowMs,
     });
     return;
   }
@@ -329,10 +444,22 @@ export async function syncDashboardToWidget(
     hasCardDue: cardSummary.totalOutstandingPaise > 0,
     updatedAt: `SYNCED ${hh}:${mm}`,
     isSignedIn: true,
+    updatedAtEpochMs: nowMs,
   });
 }
 
 export function clearWidgetSnapshot(): void {
+  const nowMs = Date.now();
+  cachedExpenseCategories = [];
+  void syncWidgetAuthToken(null);
+  void writeQuickConfigToWidget({
+    apiBaseUrl: getApiBaseUrl(),
+    defaultAccountId: '',
+    defaultAccountName: '',
+    categories: [],
+    isSignedIn: false,
+    updatedAtEpochMs: nowMs,
+  });
   void writeSnapshotToWidget({
     balanceText: '—',
     tier: 'KAASU VAULT',
@@ -342,5 +469,6 @@ export function clearWidgetSnapshot(): void {
     hasCardDue: false,
     updatedAt: 'OPEN APP',
     isSignedIn: false,
+    updatedAtEpochMs: nowMs,
   });
 }

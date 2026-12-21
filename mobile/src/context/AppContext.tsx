@@ -12,7 +12,11 @@ import {
   authenticateWithBiometrics,
   getBiometricCapabilities,
 } from '@/lib/biometrics';
-import { clearWidgetSnapshot, syncDashboardToWidget } from '@/lib/widget-sync';
+import {
+  clearWidgetSnapshot,
+  syncDashboardToWidget,
+  syncWidgetAuthToken,
+} from '@/lib/widget-sync';
 import { getKaasuCopy, type KaasuVibe } from '@/lib/tanglish';
 import { DARK_COLORS, LIGHT_COLORS, type KaasuColors, type ResolvedTheme } from '@/theme/tokens';
 import type { AuthUser, DashboardSummaryDTO, UserSettingsDTO } from '@/types/finance';
@@ -37,6 +41,10 @@ export interface ModalSelection {
   cardId?: string;
   personId?: string;
   obligationId?: string;
+  amount?: string;
+  description?: string;
+  categoryId?: string;
+  notes?: string;
 }
 
 export interface ToastMessage {
@@ -163,6 +171,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             if (lockOn) {
               setIsLocked(true);
             }
+            void syncWidgetAuthToken(token);
             void apiFetch<DashboardSummaryDTO>('/api/dashboard')
               .then((summary) => syncDashboardToWidget(summary, settings.showPaise))
               .catch(() => {});
@@ -179,6 +188,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       active = false;
     };
   }, []);
+
+  // Refresh ledger when returning from background (e.g. after logging an expense via iOS widget)
+  React.useEffect(() => {
+    if (!user) return;
+    let wasBackground = false;
+    const sub = AppState.addEventListener('change', (nextState: AppStateStatus) => {
+      if (nextState === 'background') {
+        wasBackground = true;
+      } else if (nextState === 'active' && wasBackground) {
+        wasBackground = false;
+        setRefreshCounter((c) => c + 1);
+      }
+    });
+    return () => sub.remove();
+  }, [user]);
 
   // Lock on background & obscure in iOS App Switcher when Face ID Lock is enabled
   React.useEffect(() => {
@@ -300,6 +324,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       body: JSON.stringify({ email: email.trim().toLowerCase(), password, rememberMe: true }),
     });
     await setAuthToken(res.token);
+    void syncWidgetAuthToken(res.token);
     setIsLocked(false);
     setUser(res.user);
     let nextShowPaise = true;
@@ -327,6 +352,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }),
     });
     await setAuthToken(res.token);
+    void syncWidgetAuthToken(res.token);
     setIsLocked(false);
     setUser(res.user);
     setShowPaise(true);

@@ -5,7 +5,7 @@ module.exports = (config) => ({
   displayName: 'Kaasu Vault',
   bundleIdentifier: '.KaasuWidget',
   deploymentTarget: '16.0',
-  frameworks: ['SwiftUI', 'WidgetKit'],
+  frameworks: ['SwiftUI', 'WidgetKit', 'AppIntents'],
   entitlements: {
     'com.apple.security.application-groups':
       config.ios?.entitlements?.['com.apple.security.application-groups'] ?? [

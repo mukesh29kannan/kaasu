@@ -87,8 +87,17 @@ function PickerChips({
 }
 
 export function QuickActionModals() {
-  const { activeModal, modalSelection, closeModal, triggerRefresh, showToast, colors, copy } =
-    useApp();
+  const {
+    activeModal,
+    modalSelection,
+    closeModal,
+    triggerRefresh,
+    showToast,
+    colors,
+    copy,
+    isLocked,
+    isAppObscured,
+  } = useApp();
 
   const [accounts, setAccounts] = React.useState<AccountDTO[]>([]);
   const [categories, setCategories] = React.useState<CategoryDTO[]>([]);
@@ -140,9 +149,9 @@ export function QuickActionModals() {
 
   React.useEffect(() => {
     if (!activeModal) return;
-    setAmount('');
-    setDesc('');
-    setNotes('');
+    setAmount(modalSelection.amount ?? '');
+    setDesc(modalSelection.description ?? '');
+    setNotes(modalSelection.notes ?? '');
     setDate(toISODateIST());
     setAccName('');
     setAccType('bank');
@@ -162,7 +171,7 @@ export function QuickActionModals() {
     setLoanRate('');
     setLoanTenure('');
     setLoanFirstEmi('');
-    setCategoryId('');
+    setCategoryId(modalSelection.categoryId ?? '');
     setToAccountId('');
 
     if (
@@ -488,7 +497,7 @@ export function QuickActionModals() {
     }
   };
 
-  if (!activeModal) return null;
+  if (!activeModal || isLocked || isAppObscured) return null;
 
   const creditCards = accounts.filter((a) => a.type === 'credit_card');
   const liquidAccounts = accounts.filter((a) => a.type !== 'credit_card');
