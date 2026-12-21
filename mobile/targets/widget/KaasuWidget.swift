@@ -1,5 +1,6 @@
 import WidgetKit
 import SwiftUI
+import Security
 
 struct KaasuSnapshot: Codable {
     let balanceText: String
@@ -34,13 +35,20 @@ struct KaasuSnapshot: Codable {
     )
 }
 
+private struct ProvisioningDetails {
+    let appGroups: [String]
+    let keychainGroups: [String]
+    let teamPrefix: String?
+}
+
 enum KaasuWidgetStore {
     private static let snapshotKey = "kaasu_widget_snapshot"
+    private static let keychainServices = ["in.kaasu.widget:no-auth", "in.kaasu.widget"]
 
-    private static func provisionedAppGroups() -> [String] {
+    private static func readProvisioningDetails() -> ProvisioningDetails {
         guard let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),
               let fileData = try? Data(contentsOf: url) else {
-            return []
+            return ProvisioningDetails(appGroups: [], keychainGroups: [], teamPrefix: nil)
         }
 
         let startMarker = Data("<plist".utf8)
@@ -48,7 +56,7 @@ enum KaasuWidgetStore {
         guard let startRange = fileData.range(of: startMarker),
               let endRange = fileData.range(of: endMarker),
               endRange.upperBound > startRange.lowerBound else {
-            return []
+            return ProvisioningDetails(appGroups: [], keychainGroups: [], teamPrefix: nil)
         }
 
         let plistData = fileData.subdata(in: startRange.lowerBound..<endRange.upperBound)
@@ -56,18 +64,49 @@ enum KaasuWidgetStore {
             from: plistData,
             options: [],
             format: nil
-        ) as? [String: Any],
-              let entitlements = plist["Entitlements"] as? [String: Any] else {
-            return []
+        ) as? [String: Any] else {
+            return ProvisioningDetails(appGroups: [], keychainGroups: [], teamPrefix: nil)
         }
 
+        let entitlements = plist["Entitlements"] as? [String: Any] ?? [:]
+
+        var appGroups: [String] = []
         if let groups = entitlements["com.apple.security.application-groups"] as? [String] {
-            return groups
+            appGroups = groups
+        } else if let single = entitlements["com.apple.security.application-groups"] as? String {
+            appGroups = [single]
         }
-        if let single = entitlements["com.apple.security.application-groups"] as? String {
-            return [single]
+
+        var teamPrefix: String?
+        if let prefixes = plist["ApplicationIdentifierPrefix"] as? [String], let first = prefixes.first {
+            teamPrefix = first.trimmingCharacters(in: CharacterSet(charactersIn: "."))
+        } else if let teams = plist["TeamIdentifier"] as? [String], let first = teams.first {
+            teamPrefix = first.trimmingCharacters(in: CharacterSet(charactersIn: "."))
+        } else if let appId = entitlements["application-identifier"] as? String,
+                  let dot = appId.firstIndex(of: ".") {
+            teamPrefix = String(appId[..<dot])
         }
-        return []
+
+        var keychainGroups: [String] = []
+        if let rawGroups = entitlements["keychain-access-groups"] as? [String] {
+            for grp in rawGroups {
+                if grp.hasSuffix(".*") || grp == "*" { continue }
+                if let prefix = teamPrefix {
+                    let expanded = grp.replacingOccurrences(of: "$(AppIdentifierPrefix)", with: "\(prefix).")
+                    if !expanded.contains("$(") {
+                        keychainGroups.append(expanded)
+                    }
+                } else if !grp.contains("$(") {
+                    keychainGroups.append(grp)
+                }
+            }
+        }
+
+        return ProvisioningDetails(
+            appGroups: appGroups,
+            keychainGroups: keychainGroups,
+            teamPrefix: teamPrefix
+        )
     }
 
     private static func infoPlistAppGroups() -> [String] {
@@ -80,7 +119,19 @@ enum KaasuWidgetStore {
         return []
     }
 
-    private static var candidateSuites: [String] {
+    private static func derivedHostBundleId() -> String? {
+        guard let widgetBundleId = Bundle.main.bundleIdentifier else { return nil }
+        if widgetBundleId.contains(".KaasuWidget") {
+            return widgetBundleId.replacingOccurrences(of: ".KaasuWidget", with: "")
+        }
+        let parts = widgetBundleId.split(separator: ".")
+        if parts.count > 2 {
+            return parts.dropLast().joined(separator: ".")
+        }
+        return nil
+    }
+
+    private static func candidateSuites(from prov: ProvisioningDetails) -> [String] {
         var ordered: [String] = []
         func appendUnique(_ suite: String) {
             let trimmed = suite.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -89,39 +140,45 @@ enum KaasuWidgetStore {
             }
         }
 
-        // 1. Exact runtime App Groups from embedded.mobileprovision
-        for group in provisionedAppGroups() {
+        for group in prov.appGroups {
             appendUnique(group)
         }
-
-        // 2. AltStore / SideStore remapped App Groups from Info.plist
         for group in infoPlistAppGroups() {
             appendUnique(group)
         }
-
-        // 3. Derived from widget bundle ID (handles both ".KaasuWidget" suffix and ".KaasuWidget.<TEAMID>")
+        if let hostId = derivedHostBundleId() {
+            appendUnique("group.\(hostId)")
+        }
         if let widgetBundleId = Bundle.main.bundleIdentifier {
-            if widgetBundleId.contains(".KaasuWidget") {
-                let hostId = widgetBundleId.replacingOccurrences(of: ".KaasuWidget", with: "")
-                appendUnique("group.\(hostId)")
-            }
-            let parts = widgetBundleId.split(separator: ".")
-            if parts.count > 2 {
-                let parentId = parts.dropLast().joined(separator: ".")
-                appendUnique("group.\(parentId)")
-            }
             appendUnique("group.\(widgetBundleId)")
         }
-
-        // 4. Default App Group fallback
         appendUnique("group.in.kaasu.native")
 
-        // Prioritize suites whose shared container actually exists on this device
         let accessible = ordered.filter {
             FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: $0) != nil
         }
         let remaining = ordered.filter { !accessible.contains($0) }
         return accessible + remaining
+    }
+
+    private static func candidateKeychainGroups(from prov: ProvisioningDetails) -> [String?] {
+        var groups: [String?] = [nil] // nil searches all keychain access groups entitled to the widget
+        func appendUnique(_ group: String) {
+            if !group.isEmpty && !groups.contains(where: { $0 == group }) {
+                groups.append(group)
+            }
+        }
+        for grp in prov.keychainGroups {
+            appendUnique(grp)
+        }
+        if let prefix = prov.teamPrefix {
+            appendUnique("\(prefix).in.kaasu.shared")
+            if let hostId = derivedHostBundleId() {
+                appendUnique("\(prefix).\(hostId)")
+            }
+            appendUnique("\(prefix).in.kaasu.native")
+        }
+        return groups
     }
 
     private static func decodeSnapshot(from defaults: UserDefaults) -> KaasuSnapshot? {
@@ -143,9 +200,37 @@ enum KaasuWidgetStore {
         return nil
     }
 
+    private static func readSnapshotFromKeychain(accessGroup: String?) -> KaasuSnapshot? {
+        let encodedKey = Data(snapshotKey.utf8)
+        for service in keychainServices {
+            var query: [String: Any] = [
+                kSecClass as String: kSecClassGenericPassword,
+                kSecAttrService as String: service,
+                kSecAttrAccount as String: encodedKey,
+                kSecAttrGeneric as String: encodedKey,
+                kSecMatchLimit as String: kSecMatchLimitOne,
+                kSecReturnData as String: kCFBooleanTrue as Any
+            ]
+            if let accessGroup {
+                query[kSecAttrAccessGroup as String] = accessGroup
+            }
+            var item: CFTypeRef?
+            let status = SecItemCopyMatching(query as CFDictionary, &item)
+            if status == errSecSuccess,
+               let data = item as? Data,
+               let decoded = try? JSONDecoder().decode(KaasuSnapshot.self, from: data) {
+                return decoded
+            }
+        }
+        return nil
+    }
+
     static func loadSnapshot() -> KaasuSnapshot {
+        let prov = readProvisioningDetails()
         var fallback: KaasuSnapshot?
-        for suite in candidateSuites {
+
+        // Channel 1: App Group UserDefaults
+        for suite in candidateSuites(from: prov) {
             guard let defaults = UserDefaults(suiteName: suite) else { continue }
             if let decoded = decodeSnapshot(from: defaults) {
                 if decoded.isSignedIn {
@@ -156,6 +241,19 @@ enum KaasuWidgetStore {
                 }
             }
         }
+
+        // Channel 2: Shared iOS Keychain (works on free Apple ID sideloads without App Groups)
+        for group in candidateKeychainGroups(from: prov) {
+            if let decoded = readSnapshotFromKeychain(accessGroup: group) {
+                if decoded.isSignedIn {
+                    return decoded
+                }
+                if fallback == nil {
+                    fallback = decoded
+                }
+            }
+        }
+
         return fallback ?? .empty
     }
 }

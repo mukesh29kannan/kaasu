@@ -20,6 +20,9 @@
       "entitlements": {
         "com.apple.security.application-groups": [
           "group.in.kaasu.native"
+        ],
+        "keychain-access-groups": [
+          "$(AppIdentifierPrefix)in.kaasu.shared"
         ]
       },
       "infoPlist": {

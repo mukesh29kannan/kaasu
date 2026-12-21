@@ -11,5 +11,9 @@ module.exports = (config) => ({
       config.ios?.entitlements?.['com.apple.security.application-groups'] ?? [
         'group.in.kaasu.native',
       ],
+    'keychain-access-groups':
+      config.ios?.entitlements?.['keychain-access-groups'] ?? [
+        '$(AppIdentifierPrefix)in.kaasu.shared',
+      ],
   },
 });

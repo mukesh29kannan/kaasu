@@ -33,6 +33,7 @@ import {
 import { paiseToRupeeString, toISODateIST } from '@/lib/paise';
 import {
   getHideWidgetBalances,
+  getWidgetSyncStatus,
   setHideWidgetBalances,
   syncDashboardToWidget,
 } from '@/lib/widget-sync';
@@ -68,6 +69,7 @@ export default function SettingsScreen() {
   const [serverUrl, setServerUrl] = React.useState(getApiBaseUrl());
   const [accounts, setAccounts] = React.useState<AccountDTO[]>([]);
   const [hideWidgetBalances, setHideWidgetBalancesState] = React.useState(false);
+  const [syncingWidget, setSyncingWidget] = React.useState(false);
 
   const load = React.useCallback(async () => {
     try {
@@ -105,6 +107,20 @@ export default function SettingsScreen() {
   React.useEffect(() => {
     void load();
   }, [load, refreshCounter]);
+
+  async function handleSyncWidgetNow() {
+    setSyncingWidget(true);
+    try {
+      const summary = await apiFetch<DashboardSummaryDTO>('/api/dashboard');
+      await syncDashboardToWidget(summary, showPaise);
+      const status = getWidgetSyncStatus();
+      showToast(`Widget synced (${status.channel})`);
+    } catch (err) {
+      showToast(err instanceof ApiError ? err.message : 'Widget sync failed', 'danger');
+    } finally {
+      setSyncingWidget(false);
+    }
+  }
 
   async function handleSaveProfile() {
     if (name.trim().length < 2) {
@@ -319,6 +335,14 @@ export default function SettingsScreen() {
                 onValueChange={(next) => void handleToggleWidgetPrivacy(next)}
               />
             </View>
+
+            <NeoPopButton
+              title="Sync Widget Now"
+              variant="secondary"
+              size="sm"
+              loading={syncingWidget}
+              onPress={() => void handleSyncWidgetNow()}
+            />
           </CredCard>
 
           {/* Appearance & Kaasu Vibe */}

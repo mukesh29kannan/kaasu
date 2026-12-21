@@ -3,12 +3,14 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Application from 'expo-application';
 import Constants from 'expo-constants';
 import * as FileSystem from 'expo-file-system';
+import * as SecureStore from 'expo-secure-store';
 import { ExtensionStorage } from '@bacons/apple-targets';
 import { calculateCreditCardSummary, formatPaise, getIstNow } from '@/lib/paise';
 import { getVaultTier } from '@/lib/tanglish';
 import type { DashboardSummaryDTO } from '@/types/finance';
 
 const WIDGET_SNAPSHOT_KEY = 'kaasu_widget_snapshot';
+const WIDGET_KEYCHAIN_SERVICE = 'in.kaasu.widget';
 const WIDGET_PRIVACY_KEY = 'kaasu_widget_hide_balances';
 const WIDGET_KIND = 'KaasuVaultWidget';
 const DEFAULT_APP_GROUP = 'group.in.kaasu.native';
@@ -16,7 +18,20 @@ const DEFAULT_APP_GROUP = 'group.in.kaasu.native';
 const BASE64_ALPHABET =
   'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 
-let cachedProvisionedGroups: string[] | null = null;
+interface ProvisionedInfo {
+  appGroups: string[];
+  keychainGroups: string[];
+  teamPrefix: string | null;
+}
+
+let cachedProvisioned: ProvisionedInfo | null = null;
+let lastSyncInfo: {
+  channel: 'app-group+keychain' | 'keychain' | 'app-group' | 'none';
+  updatedAt: string | null;
+} = {
+  channel: 'none',
+  updatedAt: null,
+};
 
 export interface WidgetSnapshotPayload {
   balanceText: string;
@@ -54,44 +69,76 @@ function decodeBase64ToLatin1(input: string): string {
   return output;
 }
 
-function extractAppGroupsFromProvisioningProfile(rawText: string): string[] {
-  const plistStart = rawText.indexOf('<plist');
-  const plistEnd = rawText.indexOf('</plist>');
-  if (plistStart === -1 || plistEnd === -1 || plistEnd <= plistStart) {
-    return [];
-  }
-  const xml = rawText.slice(plistStart, plistEnd + '</plist>'.length);
-  const groups = new Set<string>();
+function extractPlistStringArray(xml: string, key: string): string[] {
+  const escaped = key.replace(/\./g, '\\.');
+  const values = new Set<string>();
 
   const arrayMatch = xml.match(
-    /<key>\s*com\.apple\.security\.application-groups\s*<\/key>\s*<array>([\s\S]*?)<\/array>/,
+    new RegExp(`<key>\\s*${escaped}\\s*</key>\\s*<array>([\\s\\S]*?)</array>`),
   );
   if (arrayMatch?.[1]) {
     const stringRegex = /<string>\s*([^<]+?)\s*<\/string>/g;
     let m: RegExpExecArray | null = stringRegex.exec(arrayMatch[1]);
     while (m) {
-      if (m[1]) groups.add(m[1].trim());
+      if (m[1]) values.add(m[1].trim());
       m = stringRegex.exec(arrayMatch[1]);
     }
   }
 
   const singleMatch = xml.match(
-    /<key>\s*com\.apple\.security\.application-groups\s*<\/key>\s*<string>\s*([^<]+?)\s*<\/string>/,
+    new RegExp(`<key>\\s*${escaped}\\s*</key>\\s*<string>\\s*([^<]+?)\\s*</string>`),
   );
   if (singleMatch?.[1]) {
-    groups.add(singleMatch[1].trim());
+    values.add(singleMatch[1].trim());
   }
 
-  return Array.from(groups);
+  return Array.from(values);
 }
 
-async function readProvisionedAppGroups(): Promise<string[]> {
-  if (cachedProvisionedGroups !== null) {
-    return cachedProvisionedGroups;
+function extractProvisioningInfo(rawText: string): ProvisionedInfo {
+  const plistStart = rawText.indexOf('<plist');
+  const plistEnd = rawText.indexOf('</plist>');
+  if (plistStart === -1 || plistEnd === -1 || plistEnd <= plistStart) {
+    return { appGroups: [], keychainGroups: [], teamPrefix: null };
+  }
+  const xml = rawText.slice(plistStart, plistEnd + '</plist>'.length);
+
+  const appGroups = extractPlistStringArray(xml, 'com.apple.security.application-groups');
+  const rawKeychainGroups = extractPlistStringArray(xml, 'keychain-access-groups');
+
+  let teamPrefix: string | null = null;
+  const appIdPrefixes = extractPlistStringArray(xml, 'ApplicationIdentifierPrefix');
+  const teamIds = extractPlistStringArray(xml, 'TeamIdentifier');
+  const appIdentifiers = extractPlistStringArray(xml, 'application-identifier');
+
+  const candidatePrefix = appIdPrefixes[0] || teamIds[0] || appIdentifiers[0]?.split('.')[0] || null;
+  if (candidatePrefix) {
+    teamPrefix = candidatePrefix.replace(/\.+$/, '');
+  }
+
+  const keychainGroups = new Set<string>();
+  for (const grp of rawKeychainGroups) {
+    if (!grp || grp.endsWith('.*') || grp === '*') continue;
+    const expanded = teamPrefix ? grp.replace(/\$\(AppIdentifierPrefix\)/g, `${teamPrefix}.`) : grp;
+    if (!expanded.includes('$(')) {
+      keychainGroups.add(expanded);
+    }
+  }
+
+  return {
+    appGroups,
+    keychainGroups: Array.from(keychainGroups),
+    teamPrefix,
+  };
+}
+
+async function readProvisionedInfo(): Promise<ProvisionedInfo> {
+  if (cachedProvisioned !== null) {
+    return cachedProvisioned;
   }
   if (Platform.OS !== 'ios' || !FileSystem.bundleDirectory) {
-    cachedProvisionedGroups = [];
-    return cachedProvisionedGroups;
+    cachedProvisioned = { appGroups: [], keychainGroups: [], teamPrefix: null };
+    return cachedProvisioned;
   }
   try {
     const profileUri = `${FileSystem.bundleDirectory}embedded.mobileprovision`;
@@ -99,19 +146,19 @@ async function readProvisionedAppGroups(): Promise<string[]> {
       encoding: FileSystem.EncodingType.Base64,
     });
     const decoded = decodeBase64ToLatin1(base64);
-    cachedProvisionedGroups = extractAppGroupsFromProvisioningProfile(decoded);
+    cachedProvisioned = extractProvisioningInfo(decoded);
   } catch {
-    cachedProvisionedGroups = [];
+    cachedProvisioned = { appGroups: [], keychainGroups: [], teamPrefix: null };
   }
-  return cachedProvisionedGroups;
+  return cachedProvisioned;
 }
 
 async function getAppGroupIds(): Promise<string[]> {
   const ids = new Set<string>();
+  const info = await readProvisionedInfo();
 
   // 1. Exact runtime App Groups provisioned by Xcode / AltStore / SideStore / Sideloadly / Cert
-  const provisioned = await readProvisionedAppGroups();
-  for (const id of provisioned) {
+  for (const id of info.appGroups) {
     if (id) ids.add(id);
   }
 
@@ -134,19 +181,83 @@ async function getAppGroupIds(): Promise<string[]> {
   return Array.from(ids);
 }
 
+async function getKeychainAccessGroups(): Promise<string[]> {
+  const groups = new Set<string>();
+  const info = await readProvisionedInfo();
+
+  for (const grp of info.keychainGroups) {
+    groups.add(grp);
+  }
+
+  if (info.teamPrefix) {
+    groups.add(`${info.teamPrefix}.in.kaasu.shared`);
+    if (Application.applicationId) {
+      groups.add(`${info.teamPrefix}.${Application.applicationId}`);
+    }
+    groups.add(`${info.teamPrefix}.in.kaasu.native`);
+  }
+
+  return Array.from(groups);
+}
+
 async function writeSnapshotToWidget(payload: WidgetSnapshotPayload): Promise<void> {
   if (Platform.OS !== 'ios') return;
   const serialized = JSON.stringify(payload);
-  const groupIds = await getAppGroupIds();
+  const [groupIds, keychainGroups] = await Promise.all([
+    getAppGroupIds(),
+    getKeychainAccessGroups(),
+  ]);
 
+  let wroteAppGroup = false;
   for (const groupId of groupIds) {
     try {
       const storage = new ExtensionStorage(groupId);
       storage.set(WIDGET_SNAPSHOT_KEY, serialized);
+      wroteAppGroup = true;
     } catch {
-      // Ignore if suite is unavailable in simulator/dev environments
+      // Ignore if suite is unavailable on this device
     }
   }
+
+  // Channel 2: Shared iOS Keychain (works even on free Apple ID sideloads without App Groups!)
+  let wroteKeychain = false;
+  for (const accessGroup of keychainGroups) {
+    try {
+      await SecureStore.setItemAsync(WIDGET_SNAPSHOT_KEY, serialized, {
+        keychainService: WIDGET_KEYCHAIN_SERVICE,
+        accessGroup,
+        keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY,
+      });
+      wroteKeychain = true;
+    } catch {
+      // Try next candidate group
+    }
+  }
+
+  // Fallback default keychain write (no explicit accessGroup)
+  if (!wroteKeychain) {
+    try {
+      await SecureStore.setItemAsync(WIDGET_SNAPSHOT_KEY, serialized, {
+        keychainService: WIDGET_KEYCHAIN_SERVICE,
+        keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY,
+      });
+      wroteKeychain = true;
+    } catch {
+      // Non-blocking
+    }
+  }
+
+  lastSyncInfo = {
+    channel:
+      wroteAppGroup && wroteKeychain
+        ? 'app-group+keychain'
+        : wroteKeychain
+          ? 'keychain'
+          : wroteAppGroup
+            ? 'app-group'
+            : 'none',
+    updatedAt: payload.updatedAt,
+  };
 
   try {
     ExtensionStorage.reloadWidget(WIDGET_KIND);
@@ -158,6 +269,10 @@ async function writeSnapshotToWidget(payload: WidgetSnapshotPayload): Promise<vo
   } catch {
     // Non-blocking
   }
+}
+
+export function getWidgetSyncStatus() {
+  return lastSyncInfo;
 }
 
 export async function getHideWidgetBalances(): Promise<boolean> {

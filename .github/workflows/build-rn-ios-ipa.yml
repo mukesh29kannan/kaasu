@@ -112,6 +112,10 @@ jobs:
             <array>
               <string>group.in.kaasu.native</string>
             </array>
+            <key>keychain-access-groups</key>
+            <array>
+              <string>$(AppIdentifierPrefix)in.kaasu.shared</string>
+            </array>
           </dict>
           </plist>
           EOF
