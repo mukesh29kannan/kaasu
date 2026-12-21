@@ -9,9 +9,10 @@ import {
   Text,
   View,
 } from 'react-native';
-import { X } from 'lucide-react-native';
+import { BookUser, X } from 'lucide-react-native';
 import { useApp } from '@/context/AppContext';
 import { apiFetch, createIdempotencyKey } from '@/lib/api';
+import { pickNativeContact } from '@/lib/contacts-picker';
 import {
   isLikelyNetworkError,
   readCachedJson,
@@ -138,6 +139,8 @@ export function QuickActionModals() {
   const [personName, setPersonName] = React.useState('');
   const [personPhone, setPersonPhone] = React.useState('');
   const [personEmail, setPersonEmail] = React.useState('');
+  const [personDesc, setPersonDesc] = React.useState('');
+  const [pickingContact, setPickingContact] = React.useState(false);
   const [selectedPersonId, setSelectedPersonId] = React.useState('');
   const [selectedObId, setSelectedObId] = React.useState('');
   const [expectedDue, setExpectedDue] = React.useState('');
@@ -168,9 +171,15 @@ export function QuickActionModals() {
     setCardLimit('');
     setCardBillingDay('');
     setCardDueDay('');
-    setPersonName('');
-    setPersonPhone('');
-    setPersonEmail('');
+    setPersonName(activeModal === 'edit_person' ? (modalSelection.editPerson?.name ?? '') : '');
+    setPersonPhone(activeModal === 'edit_person' ? (modalSelection.editPerson?.phone ?? '') : '');
+    setPersonEmail(activeModal === 'edit_person' ? (modalSelection.editPerson?.email ?? '') : '');
+    setPersonDesc(
+      activeModal === 'edit_person' ? (modalSelection.editPerson?.description ?? '') : '',
+    );
+    if (activeModal === 'edit_person') {
+      setNotes(modalSelection.editPerson?.notes ?? '');
+    }
     setExpectedDue('');
     setLoanLender('');
     setLoanName('');
@@ -460,27 +469,55 @@ export function QuickActionModals() {
     }
   };
 
+  const handlePickFromContacts = async () => {
+    setPickingContact(true);
+    try {
+      const picked = await pickNativeContact();
+      if (!picked) return;
+      if (picked.name) setPersonName(picked.name);
+      if (picked.phone) setPersonPhone(picked.phone);
+      if (picked.email) setPersonEmail(picked.email);
+      showToast(`Imported ${picked.name || 'contact'}`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not access contacts', 'danger');
+    } finally {
+      setPickingContact(false);
+    }
+  };
+
   const submitPerson = async () => {
     if (!personName.trim()) {
       showToast('Person name is required', 'danger');
       return;
     }
+    const isEdit = activeModal === 'edit_person' && Boolean(modalSelection.editPerson?.id);
     setSubmitting(true);
     try {
-      await apiFetch('/api/people', {
-        method: 'POST',
-        body: JSON.stringify({
-          name: personName.trim(),
-          phone: personPhone.trim(),
-          email: personEmail.trim(),
-          notes: notes.trim(),
-        }),
-      });
-      showToast('Person added to ledger');
+      await apiFetch(
+        isEdit ? `/api/people/${modalSelection.editPerson!.id}` : '/api/people',
+        {
+          method: isEdit ? 'PATCH' : 'POST',
+          body: JSON.stringify({
+            name: personName.trim(),
+            phone: personPhone.trim(),
+            email: personEmail.trim(),
+            description: personDesc.trim(),
+            notes: notes.trim(),
+          }),
+        },
+      );
+      showToast(isEdit ? 'Person details updated' : 'Person added to ledger');
       triggerRefresh();
       closeModal();
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Failed to add person', 'danger');
+      showToast(
+        err instanceof Error
+          ? err.message
+          : isEdit
+            ? 'Failed to update person'
+            : 'Failed to add person',
+        'danger',
+      );
     } finally {
       setSubmitting(false);
     }
@@ -626,6 +663,7 @@ export function QuickActionModals() {
     credit_card: { kicker: 'CREDIT CARD', title: 'Add Credit Card' },
     card_bill: { kicker: 'BILL PAYMENT', title: 'Pay Card Bill' },
     person: { kicker: 'CONTACT', title: 'Add Person' },
+    edit_person: { kicker: 'CONTACT', title: 'Edit Person' },
     lend: { kicker: 'RECEIVABLE', title: 'Lend Money' },
     borrow: { kicker: 'PAYABLE', title: 'Borrow Money' },
     repayment: { kicker: 'SETTLE', title: 'Record Repayment' },
@@ -915,13 +953,26 @@ export function QuickActionModals() {
                 <CredInput label="Last 4 Digits" keyboardType="number-pad" maxLength={4} placeholder="4821" value={accLast4} onChangeText={setAccLast4} />
                 <NeoPopButton title="Create Account" onPress={() => submitAccount(false)} loading={submitting} />
               </>
-            ) : activeModal === 'person' ? (
+            ) : activeModal === 'person' || activeModal === 'edit_person' ? (
               <>
+                <NeoPopButton
+                  title="Select from Contact List"
+                  variant="secondary"
+                  size="sm"
+                  loading={pickingContact}
+                  onPress={() => void handlePickFromContacts()}
+                  icon={<BookUser size={15} color={colors.ink} />}
+                />
                 <CredInput label="Person Name" requiredMark placeholder="Arjun" value={personName} onChangeText={setPersonName} />
-                <CredInput label="Phone" keyboardType="phone-pad" placeholder="9876543210" value={personPhone} onChangeText={setPersonPhone} />
+                <CredInput label="Phone (WhatsApp / SMS)" keyboardType="phone-pad" placeholder="+91 98765 43210" value={personPhone} onChangeText={setPersonPhone} />
                 <CredInput label="Email" keyboardType="email-address" placeholder="arjun@example.com" value={personEmail} onChangeText={setPersonEmail} />
-                <CredInput label="Notes" placeholder="Friend / Colleague" value={notes} onChangeText={setNotes} />
-                <NeoPopButton title="Add Person" onPress={submitPerson} loading={submitting} />
+                <CredInput label="Relationship / Context" placeholder="Friend / Colleague / Family" value={personDesc} onChangeText={setPersonDesc} />
+                <CredInput label="Notes" placeholder="Optional note..." value={notes} onChangeText={setNotes} />
+                <NeoPopButton
+                  title={activeModal === 'edit_person' ? 'Save Changes' : 'Add Person'}
+                  onPress={submitPerson}
+                  loading={submitting}
+                />
               </>
             ) : activeModal === 'lend' || activeModal === 'borrow' ? (
               people.length === 0 ? (

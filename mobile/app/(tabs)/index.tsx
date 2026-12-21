@@ -33,6 +33,7 @@ import {
 } from '@/components/CredUI';
 import { TransactionItem } from '@/components/TransactionItem';
 import { OfflineQueueBanner } from '@/components/OfflineQueueBanner';
+import { TenDayReminderBanner } from '@/components/TenDayReminderBanner';
 import { apiFetch } from '@/lib/api';
 import { isLikelyNetworkError, readCachedJson, writeCachedJson } from '@/lib/offline-queue';
 import {
@@ -202,6 +203,7 @@ export default function HomeScreen() {
           }
         >
           <OfflineQueueBanner />
+          <TenDayReminderBanner />
           {showingCached && (
             <CredCard style={{ padding: 12, borderColor: colors.borderStrong, gap: 3 }}>
               <Kicker>OFFLINE · SHOWING CACHED LEDGER</Kicker>

@@ -30,6 +30,7 @@
         "UIViewControllerBasedStatusBarAppearance": false,
         "ITSAppUsesNonExemptEncryption": false,
         "NSFaceIDUsageDescription": "Unlock your Kaasu financial vault with Face ID.",
+        "NSContactsUsageDescription": "Pick a contact to prefill name, phone number, and email when adding or reminding someone in Kaasu.",
         "ALTAppGroups": [
           "group.in.kaasu.native"
         ],
@@ -55,7 +56,9 @@
         "android.permission.INTERNET",
         "android.permission.RECEIVE_SMS",
         "android.permission.READ_SMS",
-        "android.permission.POST_NOTIFICATIONS"
+        "android.permission.POST_NOTIFICATIONS",
+        "android.permission.READ_CONTACTS",
+        "android.permission.RECEIVE_BOOT_COMPLETED"
       ]
     },
     "plugins": [
@@ -67,6 +70,12 @@
         "expo-local-authentication",
         {
           "faceIDPermission": "Unlock your Kaasu financial vault with Face ID."
+        }
+      ],
+      [
+        "expo-contacts",
+        {
+          "contactsPermission": "Allow Kaasu to pick a contact's name, phone number, and email for your People ledger."
         }
       ],
       "./plugins/withFmtFix",

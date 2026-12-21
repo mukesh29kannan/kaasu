@@ -10,6 +10,8 @@ import {
   View,
 } from 'react-native';
 import {
+  BookUser,
+  Check,
   Mail,
   MessageCircle,
   MessageSquare,
@@ -25,6 +27,8 @@ import {
   MoneyText,
   NeoPopButton,
 } from '@/components/CredUI';
+import { apiFetch } from '@/lib/api';
+import { pickNativeContact } from '@/lib/contacts-picker';
 import {
   buildPaymentReminderMessage,
   buildPaymentReminderSubject,
@@ -36,6 +40,8 @@ import {
   shareReminderViaSystemSheet,
   type PaymentReminderTarget,
 } from '@/lib/payment-reminder';
+import { markPersonReminded } from '@/lib/reminder-storage';
+import type { KaasuVibe } from '@/lib/tanglish';
 import { FONTS } from '@/theme/tokens';
 
 export function PaymentReminderModal({
@@ -45,27 +51,79 @@ export function PaymentReminderModal({
   target: PaymentReminderTarget | null;
   onClose: () => void;
 }) {
-  const { colors, showToast } = useApp();
+  const { colors, vibe: appVibe, showToast, triggerRefresh } = useApp();
+  const [messageVibe, setMessageVibe] = React.useState<KaasuVibe>(appVibe);
   const [message, setMessage] = React.useState('');
+  const [phoneInput, setPhoneInput] = React.useState('');
+  const [savingPhone, setSavingPhone] = React.useState(false);
 
   React.useEffect(() => {
     if (!target) return;
-    setMessage(buildPaymentReminderMessage(target));
-  }, [target]);
+    setMessageVibe(appVibe);
+    setMessage(buildPaymentReminderMessage(target, appVibe));
+    setPhoneInput(target.phone ?? '');
+  }, [target, appVibe]);
 
   if (!target) return null;
 
-  const normalizedPhone = normalizeWhatsAppPhone(target.phone);
-  const subject = buildPaymentReminderSubject(target);
+  const normalizedPhone = normalizeWhatsAppPhone(phoneInput);
+  const phoneChanged =
+    Boolean(target.personId) && phoneInput.trim() !== (target.phone ?? '').trim();
+  const subject = buildPaymentReminderSubject(target, messageVibe);
+
+  function handleSwitchVibe(nextVibe: KaasuVibe) {
+    if (!target) return;
+    setMessageVibe(nextVibe);
+    setMessage(buildPaymentReminderMessage(target, nextVibe));
+  }
+
+  async function handlePickContactPhone() {
+    try {
+      const picked = await pickNativeContact();
+      if (!picked?.phone) {
+        if (picked) showToast('Selected contact has no phone number', 'danger');
+        return;
+      }
+      setPhoneInput(picked.phone);
+      showToast(`Phone set to ${picked.phone}`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not open contacts', 'danger');
+    }
+  }
+
+  async function handleSavePhoneToPerson() {
+    if (!target?.personId) return;
+    setSavingPhone(true);
+    try {
+      await apiFetch(`/api/people/${target.personId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ phone: phoneInput.trim() }),
+      });
+      showToast('Phone number saved');
+      triggerRefresh();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not save phone number', 'danger');
+    } finally {
+      setSavingPhone(false);
+    }
+  }
+
+  function markSent() {
+    if (target?.personId) {
+      void markPersonReminded(target.personId);
+    }
+  }
 
   async function handleWhatsApp() {
-    const ok = await openWhatsAppReminder(message, target?.phone);
+    markSent();
+    const ok = await openWhatsAppReminder(message, phoneInput);
     if (!ok) {
       showToast('Could not open WhatsApp on this device', 'danger');
     }
   }
 
   async function handleEmail() {
+    markSent();
     const ok = await openEmailReminder(subject, message, target?.email);
     if (!ok) {
       showToast('No email app available on this device', 'danger');
@@ -73,13 +131,15 @@ export function PaymentReminderModal({
   }
 
   async function handleSms() {
-    const ok = await openSmsReminder(message, target?.phone);
+    markSent();
+    const ok = await openSmsReminder(message, phoneInput);
     if (!ok) {
       showToast('Could not open Messages app', 'danger');
     }
   }
 
   async function handleTelegram() {
+    markSent();
     const ok = await openTelegramReminder(message);
     if (!ok) {
       showToast('Could not open Telegram', 'danger');
@@ -88,6 +148,7 @@ export function PaymentReminderModal({
 
   async function handleShare() {
     try {
+      markSent();
       await shareReminderViaSystemSheet(subject, message);
     } catch {
       showToast('Could not open share sheet', 'danger');
@@ -129,7 +190,7 @@ export function PaymentReminderModal({
       >
         <View
           style={{
-            maxHeight: '90%',
+            maxHeight: '92%',
             backgroundColor: colors.surface,
             borderTopWidth: 1,
             borderColor: colors.borderStrong,
@@ -202,21 +263,103 @@ export function PaymentReminderModal({
                     color: colors.inkMuted,
                   }}
                 >
-                  {normalizedPhone ? `+${normalizedPhone}` : 'No phone saved'}
+                  {normalizedPhone ? `+${normalizedPhone}` : 'No number set'}
                 </Text>
               </View>
             </View>
 
+            {/* Recipient Phone Number (Editable + Pick from Contacts) */}
+            <View style={{ gap: 6 }}>
+              <Kicker>WHATSAPP / SMS NUMBER</Kicker>
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                <TextInput
+                  value={phoneInput}
+                  onChangeText={setPhoneInput}
+                  keyboardType="phone-pad"
+                  placeholder="+91 98765 43210 (optional)"
+                  placeholderTextColor={colors.inkMuted}
+                  style={{
+                    flex: 1,
+                    height: 44,
+                    borderWidth: 1,
+                    borderColor: colors.borderStrong,
+                    backgroundColor: colors.bg,
+                    color: colors.ink,
+                    fontFamily: FONTS.monoMedium,
+                    fontSize: 13,
+                    paddingHorizontal: 12,
+                  }}
+                />
+                <Pressable
+                  onPress={() => void handlePickContactPhone()}
+                  accessibilityLabel="Pick from contacts"
+                  style={{
+                    height: 44,
+                    paddingHorizontal: 12,
+                    borderWidth: 1,
+                    borderColor: colors.borderStrong,
+                    backgroundColor: colors.bg,
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 6,
+                  }}
+                >
+                  <BookUser size={15} color={colors.ink} />
+                  <Text style={{ fontFamily: FONTS.monoBold, fontSize: 10, color: colors.ink }}>
+                    CONTACTS
+                  </Text>
+                </Pressable>
+              </View>
+              {phoneChanged && (
+                <NeoPopButton
+                  title="Save Number to Person"
+                  size="sm"
+                  variant="secondary"
+                  loading={savingPhone}
+                  onPress={() => void handleSavePhoneToPerson()}
+                  icon={<Check size={13} color={colors.ink} />}
+                />
+              )}
+            </View>
+
             {/* Editable Prefilled Message */}
             <View style={{ gap: 6 }}>
-              <Kicker>PREFILLED MESSAGE (EDITABLE)</Kicker>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                <Kicker>PREFILLED MESSAGE (EDITABLE)</Kicker>
+                <View style={{ flexDirection: 'row', borderWidth: 1, borderColor: colors.border }}>
+                  {(['classic', 'tanglish'] as const).map((v) => {
+                    const active = messageVibe === v;
+                    return (
+                      <Pressable
+                        key={v}
+                        onPress={() => handleSwitchVibe(v)}
+                        style={{
+                          paddingHorizontal: 8,
+                          paddingVertical: 3,
+                          backgroundColor: active ? colors.ink : colors.bg,
+                        }}
+                      >
+                        <Text
+                          style={{
+                            fontFamily: FONTS.monoBold,
+                            fontSize: 9.5,
+                            color: active ? colors.bg : colors.inkMuted,
+                          }}
+                        >
+                          {v === 'classic' ? 'EN' : 'TANGLISH'}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
               <TextInput
                 multiline
                 value={message}
                 onChangeText={setMessage}
                 textAlignVertical="top"
                 style={{
-                  minHeight: 150,
+                  minHeight: 140,
                   borderWidth: 1,
                   borderColor: colors.borderStrong,
                   backgroundColor: colors.bg,

@@ -126,6 +126,8 @@ export async function getPersonDetail(userId: string, personId: string): Promise
     direction: o.direction,
     personId: o.personId.toString(),
     personName: person.name,
+    personPhone: person.phone || undefined,
+    personEmail: person.email || undefined,
     accountId: o.accountId.toString(),
     accountName: accMap.get(o.accountId.toString()),
     originalAmountPaise: o.originalAmountPaise,
@@ -187,6 +189,11 @@ export async function getPersonDetail(userId: string, personId: string): Promise
   };
 }
 
+function cleanPhoneInput(raw?: string): string | undefined {
+  if (raw === undefined) return undefined;
+  return raw.replace(/[\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/g, '').trim();
+}
+
 async function apply_createPerson(
   userId: string,
   input: {
@@ -199,10 +206,11 @@ async function apply_createPerson(
 ): Promise<PersonDTO> {
   await connectDB();
   const userObjId = new mongoose.Types.ObjectId(userId);
+  const cleanedPhone = cleanPhoneInput(input.phone);
   const created = await PersonModel.create({
     userId: userObjId,
     name: input.name.trim(),
-    phone: input.phone?.trim() || undefined,
+    phone: cleanedPhone || undefined,
     email: input.email?.trim().toLowerCase() || undefined,
     description: input.description?.trim() || undefined,
     notes: input.notes?.trim() || undefined,
@@ -241,7 +249,7 @@ async function apply_updatePerson(
     {
       $set: {
         ...(input.name !== undefined ? { name: input.name.trim() } : {}),
-        ...(input.phone !== undefined ? { phone: input.phone.trim() } : {}),
+        ...(input.phone !== undefined ? { phone: cleanPhoneInput(input.phone) ?? '' } : {}),
         ...(input.email !== undefined ? { email: input.email.trim().toLowerCase() } : {}),
         ...(input.description !== undefined ? { description: input.description.trim() } : {}),
         ...(input.notes !== undefined ? { notes: input.notes.trim() } : {}),

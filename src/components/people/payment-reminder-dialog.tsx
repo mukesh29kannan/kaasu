@@ -15,8 +15,13 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Dialog, SheetDialogContent } from '@/components/ui/dialog';
-import { FieldLabel, Textarea } from '@/components/ui/input';
+import { FieldLabel, Input, Textarea } from '@/components/ui/input';
 import { MoneyDisplay } from '@/components/ui/money-display';
+import { ContactPickerButton } from '@/components/people/contact-picker-button';
+import { useQuickActions } from '@/components/layout/quick-action-context';
+import { useKaasuVibe } from '@/lib/copy/use-kaasu-vibe';
+import type { KaasuVibe } from '@/lib/copy/tanglish';
+import { apiFetch } from '@/lib/api/client';
 import {
   buildMailtoUrl,
   buildPaymentReminderMessage,
@@ -28,6 +33,7 @@ import {
   normalizeWhatsAppPhone,
   type PaymentReminderTarget,
 } from '@/lib/reminders/payment-reminder';
+import { markPersonReminded } from '@/lib/reminders/reminder-storage';
 
 export function PaymentReminderDialog({
   target,
@@ -36,19 +42,33 @@ export function PaymentReminderDialog({
   target: PaymentReminderTarget | null;
   onClose: () => void;
 }) {
+  const { triggerRefresh } = useQuickActions();
+  const { vibe: appVibe } = useKaasuVibe();
+  const [messageVibe, setMessageVibe] = React.useState<KaasuVibe>(appVibe);
   const [message, setMessage] = React.useState('');
+  const [phoneInput, setPhoneInput] = React.useState('');
+  const [savingPhone, setSavingPhone] = React.useState(false);
   const [copied, setCopied] = React.useState(false);
 
   React.useEffect(() => {
     if (!target) return;
-    setMessage(buildPaymentReminderMessage(target));
+    setMessageVibe(appVibe);
+    setMessage(buildPaymentReminderMessage(target, appVibe));
+    setPhoneInput(target.phone ?? '');
     setCopied(false);
-  }, [target]);
+  }, [target, appVibe]);
 
   if (!target) return null;
 
-  const normalizedPhone = normalizeWhatsAppPhone(target.phone);
-  const subject = buildPaymentReminderSubject(target);
+  const normalizedPhone = normalizeWhatsAppPhone(phoneInput);
+  const phoneChanged =
+    Boolean(target.personId) && phoneInput.trim() !== (target.phone ?? '').trim();
+  const subject = buildPaymentReminderSubject(target, messageVibe);
+
+  const handleSwitchVibe = (nextVibe: KaasuVibe) => {
+    setMessageVibe(nextVibe);
+    setMessage(buildPaymentReminderMessage(target, nextVibe));
+  };
   const canNativeShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
 
   const copyMessage = async (toastText = 'Reminder message copied') => {
@@ -62,34 +82,63 @@ export function PaymentReminderDialog({
     }
   };
 
+  const handleSavePhone = async () => {
+    if (!target.personId) return;
+    setSavingPhone(true);
+    try {
+      await apiFetch(`/api/people/${target.personId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ phone: phoneInput.trim() }),
+      });
+      toast.success('Phone number saved');
+      triggerRefresh();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not save phone number');
+    } finally {
+      setSavingPhone(false);
+    }
+  };
+
   const openExternal = (url: string) => {
     window.open(url, '_blank', 'noopener,noreferrer');
   };
 
+  const markSent = () => {
+    if (target.personId) {
+      markPersonReminded(target.personId);
+    }
+  };
+
   const handleWhatsApp = () => {
-    openExternal(buildWhatsAppUrl(message, target.phone));
+    markSent();
+    openExternal(buildWhatsAppUrl(message, phoneInput));
   };
 
   const handleInstagram = async () => {
+    markSent();
     await copyMessage('Message copied — paste it in Instagram DM');
     openExternal(INSTAGRAM_DIRECT_WEB_URL);
   };
 
   const handleTelegram = () => {
+    markSent();
     openExternal(buildTelegramUrl(message));
   };
 
   const handleEmail = () => {
+    markSent();
     window.location.href = buildMailtoUrl(subject, message, target.email);
   };
 
   const handleSms = () => {
-    window.location.href = buildSmsUrl(message, target.phone);
+    markSent();
+    window.location.href = buildSmsUrl(message, phoneInput);
   };
 
   const handleWebShare = async () => {
     try {
       await navigator.share({ title: subject, text: message });
+      markSent();
     } catch {
       // User dismissed share sheet
     }
@@ -103,7 +152,7 @@ export function PaymentReminderDialog({
         subtitle={
           normalizedPhone
             ? `Direct chat ready for +${normalizedPhone}`
-            : 'No phone number saved — choose recipient in WhatsApp or another app.'
+            : 'No phone number set — enter/pick one for direct chat, or pick a contact inside WhatsApp.'
         }
       >
         <div className="space-y-4">
@@ -128,11 +177,63 @@ export function PaymentReminderDialog({
             </div>
           </div>
 
+          <div className="space-y-2">
+            <FieldLabel htmlFor="reminder-phone">WhatsApp / SMS Phone Number</FieldLabel>
+            <div className="flex items-center gap-2">
+              <Input
+                id="reminder-phone"
+                value={phoneInput}
+                onChange={(e) => setPhoneInput(e.target.value)}
+                placeholder="+91 98765 43210 (optional)"
+                className="font-mono text-xs"
+              />
+              <ContactPickerButton
+                label="Contacts"
+                onSelect={(picked) => {
+                  if (picked.phone) setPhoneInput(picked.phone);
+                  else toast.error('Selected contact has no phone number');
+                }}
+              />
+            </div>
+            {phoneChanged && (
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                loading={savingPhone}
+                onClick={() => void handleSavePhone()}
+              >
+                <Check className="h-3.5 w-3.5" />
+                Save number to {target.personName}
+              </Button>
+            )}
+          </div>
+
           <div>
-            <FieldLabel htmlFor="reminder-message">Prefilled Message (Editable)</FieldLabel>
+            <div className="mb-1.5 flex items-center justify-between gap-2">
+              <FieldLabel htmlFor="reminder-message" className="mb-0">
+                Prefilled Message (Editable)
+              </FieldLabel>
+              <div className="inline-flex border border-border bg-background p-0.5">
+                {(['classic', 'tanglish'] as const).map((v) => (
+                  <button
+                    key={v}
+                    type="button"
+                    onClick={() => handleSwitchVibe(v)}
+                    className={`px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-[0.08em] transition-colors ${
+                      messageVibe === v
+                        ? 'bg-foreground text-background'
+                        : 'text-foreground-muted hover:text-foreground'
+                    }`}
+                  >
+                    {v === 'classic' ? 'English' : 'Tanglish'}
+                  </button>
+                ))}
+              </div>
+            </div>
             <Textarea
               id="reminder-message"
-              rows={8}
+              rows={7}
               value={message}
               onChange={(e) => setMessage(e.target.value)}
               className="font-mono text-xs leading-relaxed"

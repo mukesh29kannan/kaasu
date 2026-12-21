@@ -81,6 +81,7 @@ function RootNavigator({ fontsReady }: { fontsReady: boolean }) {
         <Stack.Screen name="settings" options={{ headerShown: false }} />
         <Stack.Screen name="new-transaction" options={{ headerShown: false, animation: 'none' }} />
         <Stack.Screen name="parse-sms" options={{ headerShown: false, animation: 'none' }} />
+        <Stack.Screen name="remind-person" options={{ headerShown: false, animation: 'none' }} />
       </Stack>
       <QuickActionModals />
       <VaultLockOverlay />

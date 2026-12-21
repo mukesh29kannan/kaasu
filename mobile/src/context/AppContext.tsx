@@ -42,6 +42,7 @@ export type ModalKind =
   | 'credit_card'
   | 'card_bill'
   | 'person'
+  | 'edit_person'
   | 'lend'
   | 'borrow'
   | 'repayment'
@@ -58,6 +59,14 @@ export interface ModalSelection {
   categoryId?: string;
   notes?: string;
   smsAlertId?: string;
+  editPerson?: {
+    id: string;
+    name: string;
+    phone?: string;
+    email?: string;
+    description?: string;
+    notes?: string;
+  };
 }
 
 export interface ToastMessage {

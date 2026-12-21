@@ -16,6 +16,7 @@ import { MoneyDisplay } from '@/components/ui/money-display';
 import { EmptyState, ErrorState, ListSkeleton, StatCardSkeleton } from '@/components/ui/states';
 import { TransactionRow } from '@/components/ui/transaction-row';
 import { PaymentReminderDialog } from '@/components/people/payment-reminder-dialog';
+import { ContactPickerButton } from '@/components/people/contact-picker-button';
 import { useQuickActions } from '@/components/layout/quick-action-context';
 import { apiFetch, readCachedGet } from '@/lib/api/client';
 import { formatDateIN } from '@/lib/utils/date';
@@ -134,6 +135,7 @@ export default function PersonDetailPage() {
               variant="secondary"
               onClick={() =>
                 setRemindTarget({
+                  personId: detail.person.id,
                   personName: detail.person.name,
                   phone: detail.person.phone,
                   email: detail.person.email,
@@ -219,6 +221,7 @@ export default function PersonDetailPage() {
           }
           onRemind={(record) =>
             setRemindTarget({
+              personId: detail.person.id,
               personName: detail.person.name,
               phone: detail.person.phone,
               email: detail.person.email,
@@ -269,6 +272,18 @@ export default function PersonDetailPage() {
           subtitle="Update contact details or notes for this person."
         >
           <form onSubmit={handleEditPerson} className="space-y-4">
+            <ContactPickerButton
+              className="w-full"
+              label="Import from Contact List"
+              onSelect={(picked) => {
+                const nameEl = document.getElementById('ep-name') as HTMLInputElement | null;
+                const phoneEl = document.getElementById('ep-phone') as HTMLInputElement | null;
+                const emailEl = document.getElementById('ep-email') as HTMLInputElement | null;
+                if (nameEl && picked.name) nameEl.value = picked.name;
+                if (phoneEl && picked.phone) phoneEl.value = picked.phone;
+                if (emailEl && picked.email) emailEl.value = picked.email;
+              }}
+            />
             <div>
               <FieldLabel htmlFor="ep-name" requiredMark>
                 Full Name

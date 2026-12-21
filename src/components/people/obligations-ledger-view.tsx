@@ -348,6 +348,7 @@ export function ObligationsLedgerView({ direction }: { direction: ObligationDire
                         variant="outline"
                         onClick={() =>
                           setRemindTarget({
+                            personId: item.personId,
                             personName: item.personName || 'Person',
                             phone: item.personPhone,
                             email: item.personEmail,

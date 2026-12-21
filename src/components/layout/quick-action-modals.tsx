@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { BrandSpinner } from '@/components/ui/states';
 import { FieldLabel, Input, Select, Textarea } from '@/components/ui/input';
 import { KAASU_SPRING } from '@/lib/motion';
+import { ContactPickerButton } from '@/components/people/contact-picker-button';
 import { useQuickActions } from './quick-action-context';
 import { apiFetch, createIdempotencyKey, readCachedGet } from '@/lib/api/client';
 import { formatPaise, paiseToRupeeString, parseRupeesToPaise } from '@/lib/money/paise';
@@ -692,6 +693,17 @@ export function QuickActionModals() {
           subtitle="Track independent lending & borrowing balances with this person."
         >
           <form onSubmit={handlePersonSubmit} className="space-y-4">
+            <ContactPickerButton
+              className="w-full"
+              onSelect={(picked) => {
+                const nameEl = document.getElementById('p-name') as HTMLInputElement | null;
+                const phoneEl = document.getElementById('p-phone') as HTMLInputElement | null;
+                const emailEl = document.getElementById('p-email') as HTMLInputElement | null;
+                if (nameEl && picked.name) nameEl.value = picked.name;
+                if (phoneEl && picked.phone) phoneEl.value = picked.phone;
+                if (emailEl && picked.email) emailEl.value = picked.email;
+              }}
+            />
             <div>
               <FieldLabel htmlFor="p-name" requiredMark>
                 Full Name

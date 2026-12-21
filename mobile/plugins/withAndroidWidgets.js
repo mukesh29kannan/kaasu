@@ -93,12 +93,36 @@ function withWidgetStrings(config) {
 function withWidgetManifest(config) {
   return withAndroidManifest(config, (modConfig) => {
     const pkg = getAndroidPackage(modConfig);
+    const manifest = modConfig.modResults.manifest;
+
+    // Declare Android 11+ package visibility queries for messaging/reminder apps
+    manifest.queries = manifest.queries || [];
+    const existingQuerySchemes = new Set();
+    for (const q of manifest.queries) {
+      for (const intent of q.intent || []) {
+        for (const data of intent.data || []) {
+          if (data.$?.['android:scheme']) existingQuerySchemes.add(data.$['android:scheme']);
+        }
+      }
+    }
+    const requiredSchemes = ['whatsapp', 'tg', 'instagram', 'mailto', 'sms'];
+    const missingSchemes = requiredSchemes.filter((s) => !existingQuerySchemes.has(s));
+    if (missingSchemes.length > 0) {
+      manifest.queries.push({
+        intent: missingSchemes.map((scheme) => ({
+          action: [{ $: { 'android:name': 'android.intent.action.VIEW' } }],
+          data: [{ $: { 'android:scheme': scheme } }],
+        })),
+      });
+    }
+
     const mainApp = AndroidConfig.Manifest.getMainApplicationOrThrow(modConfig.modResults);
     mainApp.receiver = mainApp.receiver || [];
 
     const vaultName = `${pkg}.widget.KaasuVaultWidgetProvider`;
     const quickName = `${pkg}.widget.KaasuQuickExpenseWidgetProvider`;
     const smsReceiverName = `${pkg}.widget.KaasuSmsReceiver`;
+    const reminderReceiverName = `${pkg}.widget.KaasuReminderReceiver`;
 
     mainApp.receiver = mainApp.receiver.filter((r) => {
       const name = r.$?.['android:name'];
@@ -106,9 +130,11 @@ function withWidgetManifest(config) {
         name !== vaultName &&
         name !== quickName &&
         name !== smsReceiverName &&
+        name !== reminderReceiverName &&
         name !== '.widget.KaasuVaultWidgetProvider' &&
         name !== '.widget.KaasuQuickExpenseWidgetProvider' &&
-        name !== '.widget.KaasuSmsReceiver'
+        name !== '.widget.KaasuSmsReceiver' &&
+        name !== '.widget.KaasuReminderReceiver'
       );
     });
 
@@ -122,6 +148,21 @@ function withWidgetManifest(config) {
         {
           $: { 'android:priority': '999' },
           action: [{ $: { 'android:name': 'android.provider.Telephony.SMS_RECEIVED' } }],
+        },
+      ],
+    });
+
+    mainApp.receiver.push({
+      $: {
+        'android:name': reminderReceiverName,
+        'android:exported': 'false',
+      },
+      'intent-filter': [
+        {
+          action: [
+            { $: { 'android:name': `${pkg}.widget.ACTION_CHECK_TEN_DAY_REMINDERS` } },
+            { $: { 'android:name': 'android.intent.action.BOOT_COMPLETED' } },
+          ],
         },
       ],
     });

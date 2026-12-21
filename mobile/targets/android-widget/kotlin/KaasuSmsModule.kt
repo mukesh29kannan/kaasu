@@ -47,6 +47,11 @@ class KaasuSmsModule(reactContext: ReactApplicationContext) :
     }
 
     @ReactMethod
+    fun syncLendingReminders(json: String) {
+        KaasuReminderScheduler.syncAndSchedule(reactApplicationContext, json)
+    }
+
+    @ReactMethod
     fun scanRecentSms(limit: Int, promise: Promise) {
         val ctx = reactApplicationContext
         val maxRead = limit.coerceIn(10, 120)

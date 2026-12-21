@@ -42,6 +42,7 @@ interface AndroidSmsBridgeModule {
   dismissAlert(id: string): void;
   clearPendingAlerts(): void;
   scanRecentSms(limit: number): Promise<string>;
+  syncLendingReminders?(json: string): void;
 }
 
 function getAndroidWidgetBridge(): AndroidWidgetBridgeModule | null {

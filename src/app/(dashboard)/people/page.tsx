@@ -10,6 +10,7 @@ import { Input } from '@/components/ui/input';
 import { MoneyDisplay } from '@/components/ui/money-display';
 import { EmptyState, ErrorState, ListSkeleton } from '@/components/ui/states';
 import { PaymentReminderDialog } from '@/components/people/payment-reminder-dialog';
+import { TenDayReminderBanner } from '@/components/people/ten-day-reminder-banner';
 import { useQuickActions } from '@/components/layout/quick-action-context';
 import { useKaasuVibe } from '@/lib/copy/use-kaasu-vibe';
 import { apiFetch, readCachedGet } from '@/lib/api/client';
@@ -29,6 +30,7 @@ export default function PeoplePage() {
 
   const openPersonReminder = async (entry: PersonBalanceSummary) => {
     const baseTarget: PaymentReminderTarget = {
+      personId: entry.person.id,
       personName: entry.person.name,
       phone: entry.person.phone,
       email: entry.person.email,
@@ -98,6 +100,8 @@ export default function PeoplePage() {
           </Button>
         </div>
       </PageIntro>
+
+      <TenDayReminderBanner />
 
       <div className="relative max-w-md">
         <Search className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-foreground-muted" />

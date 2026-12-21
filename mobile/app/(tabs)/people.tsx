@@ -21,6 +21,7 @@ import {
   NeoPopButton,
 } from '@/components/CredUI';
 import { PaymentReminderModal } from '@/components/PaymentReminderModal';
+import { TenDayReminderBanner } from '@/components/TenDayReminderBanner';
 import { apiFetch } from '@/lib/api';
 import { formatDateIN } from '@/lib/paise';
 import type { PaymentReminderTarget } from '@/lib/payment-reminder';
@@ -113,6 +114,8 @@ export default function PeopleScreen() {
           <Text style={{ fontFamily: FONTS.sansRegular, fontSize: 13, color: colors.inkSecondary }}>
             {copy.people.subtitle}
           </Text>
+
+          <TenDayReminderBanner />
 
           {/* STRICTLY SEPARATE TOTALS (NEVER OFFSET) */}
           <View style={{ flexDirection: 'row', gap: 10 }}>
@@ -232,6 +235,7 @@ export default function PeopleScreen() {
                           onPress={(e) => {
                             e.stopPropagation();
                             setRemindTarget({
+                              personId: entry.person.id,
                               personName: entry.person.name,
                               phone: entry.person.phone,
                               email: entry.person.email,
@@ -335,6 +339,7 @@ export default function PeopleScreen() {
                           onPress={() => {
                             const matched = people.find((p) => p.person.id === ob.personId)?.person;
                             setRemindTarget({
+                              personId: ob.personId,
                               personName: ob.personName ?? matched?.name ?? 'Person',
                               phone: ob.personPhone ?? matched?.phone,
                               email: ob.personEmail ?? matched?.email,

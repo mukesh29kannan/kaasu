@@ -9,7 +9,7 @@ import {
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { ArrowLeft, Bell } from 'lucide-react-native';
+import { ArrowLeft, Bell, Mail, Pencil, Phone } from 'lucide-react-native';
 import { useApp } from '@/context/AppContext';
 import {
   CredBadge,
@@ -28,8 +28,15 @@ import { FONTS } from '@/theme/tokens';
 import type { ObligationDTO, PersonDetailDTO } from '@/types/finance';
 
 export default function PersonDetailScreen() {
-  const params = useLocalSearchParams<{ id?: string | string[] }>();
+  const params = useLocalSearchParams<{
+    id?: string | string[];
+    openRemind?: string | string[];
+  }>();
   const id = Array.isArray(params.id) ? params.id[0] : params.id;
+  const openRemindParam = Array.isArray(params.openRemind)
+    ? params.openRemind[0]
+    : params.openRemind;
+  const autoRemindOpenedRef = React.useRef(false);
   const router = useRouter();
   const { colors, refreshCounter, openModal, showToast } = useApp();
   const [detail, setDetail] = React.useState<PersonDetailDTO | null>(null);
@@ -78,6 +85,25 @@ export default function PersonDetailScreen() {
 
   const transactions = Array.isArray(detail?.transactions) ? detail.transactions : [];
 
+  React.useEffect(() => {
+    if (
+      openRemindParam === '1' &&
+      detail &&
+      (detail.outstandingReceivablesPaise ?? 0) > 0 &&
+      !autoRemindOpenedRef.current
+    ) {
+      autoRemindOpenedRef.current = true;
+      setRemindTarget({
+        personId: detail.person.id,
+        personName: detail.person.name,
+        phone: detail.person.phone,
+        email: detail.person.email,
+        totalRemainingPaise: detail.outstandingReceivablesPaise ?? 0,
+        obligations: obligations.filter((o) => o.direction === 'lent'),
+      });
+    }
+  }, [openRemindParam, detail, obligations]);
+
   return (
     <SafeAreaView edges={['top']} style={{ flex: 1, backgroundColor: colors.bg }}>
       <View
@@ -110,6 +136,38 @@ export default function PersonDetailScreen() {
             {detail?.person?.name ?? (loading ? 'Loading...' : 'Person')}
           </EditorialHeading>
         </View>
+        {detail && (
+          <Pressable
+            onPress={() =>
+              openModal('edit_person', {
+                editPerson: {
+                  id: detail.person.id,
+                  name: detail.person.name,
+                  phone: detail.person.phone,
+                  email: detail.person.email,
+                  description: detail.person.description,
+                  notes: detail.person.notes,
+                },
+              })
+            }
+            accessibilityLabel="Edit person"
+            style={{
+              height: 36,
+              paddingHorizontal: 10,
+              borderWidth: 1,
+              borderColor: colors.borderStrong,
+              backgroundColor: colors.surface,
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 6,
+            }}
+          >
+            <Pencil size={13} color={colors.ink} />
+            <Text style={{ fontFamily: FONTS.monoBold, fontSize: 10.5, color: colors.ink }}>
+              EDIT
+            </Text>
+          </Pressable>
+        )}
       </View>
 
       {loading && !detail ? (
@@ -134,6 +192,35 @@ export default function PersonDetailScreen() {
             />
           }
         >
+          {/* Contact Info Strip */}
+          {(detail.person.phone || detail.person.email || detail.person.description) && (
+            <CredCard style={{ padding: 12, gap: 6 }}>
+              {detail.person.description ? (
+                <Text style={{ fontFamily: FONTS.sansMedium, fontSize: 12.5, color: colors.inkSecondary }}>
+                  {detail.person.description}
+                </Text>
+              ) : null}
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
+                {detail.person.phone ? (
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                    <Phone size={12} color={colors.inkMuted} />
+                    <Text style={{ fontFamily: FONTS.monoMedium, fontSize: 11.5, color: colors.ink }}>
+                      {detail.person.phone}
+                    </Text>
+                  </View>
+                ) : null}
+                {detail.person.email ? (
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                    <Mail size={12} color={colors.inkMuted} />
+                    <Text style={{ fontFamily: FONTS.monoMedium, fontSize: 11.5, color: colors.ink }}>
+                      {detail.person.email}
+                    </Text>
+                  </View>
+                ) : null}
+              </View>
+            </CredCard>
+          )}
+
           {/* Independent Receivables & Payables (Never offset) */}
           <View style={{ flexDirection: 'row', gap: 10 }}>
             <CredCard accentCorners style={{ flex: 1, padding: 14, gap: 5 }}>
@@ -176,6 +263,7 @@ export default function PersonDetailScreen() {
               icon={<Bell size={14} color={colors.income} />}
               onPress={() =>
                 setRemindTarget({
+                  personId: detail.person.id,
                   personName: detail.person.name,
                   phone: detail.person.phone,
                   email: detail.person.email,
@@ -244,6 +332,7 @@ export default function PersonDetailScreen() {
                           icon={<Bell size={13} color={colors.ink} />}
                           onPress={() =>
                             setRemindTarget({
+                              personId: detail.person.id,
                               personName: detail.person.name,
                               phone: detail.person.phone,
                               email: detail.person.email,

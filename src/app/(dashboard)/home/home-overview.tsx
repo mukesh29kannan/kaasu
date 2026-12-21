@@ -28,6 +28,7 @@ import { Badge } from '@/components/ui/badge';
 import { MoneyDisplay } from '@/components/ui/money-display';
 import { EmptyState, ErrorState, HeroTreeSkeleton } from '@/components/ui/states';
 import { TransactionRow } from '@/components/ui/transaction-row';
+import { TenDayReminderBanner } from '@/components/people/ten-day-reminder-banner';
 import { BlurFade } from '@/components/animata/wave-reveal';
 import { useQuickActions } from '@/components/layout/quick-action-context';
 import { getGreeting } from '@/lib/copy/tanglish';
@@ -209,6 +210,9 @@ export default function HomeOverview({
           </div>
         </BlurFade>
       )}
+
+      {/* 10-Day Unpaid Receivable Follow-Up Nudges */}
+      <TenDayReminderBanner />
 
       {/* Quick Actions — CRED Sharp Monochrome Tiles */}
       <BlurFade delay={0.06}>
