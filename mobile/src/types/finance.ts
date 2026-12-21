@@ -153,9 +153,11 @@ export interface RepaymentDTO {
 }
 
 export interface PersonDetailDTO extends PersonBalanceSummary {
-  obligations: ObligationDTO[];
+  lendingRecords: ObligationDTO[];
+  borrowingRecords: ObligationDTO[];
   repayments: RepaymentDTO[];
   transactions: TransactionDTO[];
+  transactionTotal: number;
 }
 
 export interface LoanDTO {

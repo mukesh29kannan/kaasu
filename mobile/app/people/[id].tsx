@@ -23,34 +23,57 @@ import { TransactionItem } from '@/components/TransactionItem';
 import { apiFetch } from '@/lib/api';
 import { formatDateIN } from '@/lib/paise';
 import { FONTS } from '@/theme/tokens';
-import type { PersonDetailDTO } from '@/types/finance';
+import type { ObligationDTO, PersonDetailDTO } from '@/types/finance';
 
 export default function PersonDetailScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const params = useLocalSearchParams<{ id?: string | string[] }>();
+  const id = Array.isArray(params.id) ? params.id[0] : params.id;
   const router = useRouter();
-  const { colors, refreshCounter, openModal } = useApp();
+  const { colors, refreshCounter, openModal, showToast } = useApp();
   const [detail, setDetail] = React.useState<PersonDetailDTO | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [refreshing, setRefreshing] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
 
   const load = React.useCallback(
     async (isRefresh = false) => {
-      if (!id) return;
+      if (!id) {
+        setLoading(false);
+        return;
+      }
       if (isRefresh) setRefreshing(true);
+      setError(null);
       try {
         const res = await apiFetch<PersonDetailDTO>(`/api/people/${id}`);
         setDetail(res);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'Unable to load person details.';
+        setError(message);
+        showToast(message, 'danger');
       } finally {
         setLoading(false);
         setRefreshing(false);
       }
     },
-    [id],
+    [id, showToast],
   );
 
   React.useEffect(() => {
     void load(false);
   }, [load, refreshCounter]);
+
+  const obligations = React.useMemo<ObligationDTO[]>(() => {
+    if (!detail) return [];
+    const legacy = (detail as unknown as { obligations?: ObligationDTO[] }).obligations;
+    if (Array.isArray(legacy)) return legacy;
+    const lent = Array.isArray(detail.lendingRecords) ? detail.lendingRecords : [];
+    const borrowed = Array.isArray(detail.borrowingRecords) ? detail.borrowingRecords : [];
+    return [...lent, ...borrowed].sort(
+      (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime(),
+    );
+  }, [detail]);
+
+  const transactions = Array.isArray(detail?.transactions) ? detail.transactions : [];
 
   return (
     <SafeAreaView edges={['top']} style={{ flex: 1, backgroundColor: colors.bg }}>
@@ -81,7 +104,7 @@ export default function PersonDetailScreen() {
         <View style={{ flex: 1 }}>
           <Kicker>PERSON LEDGER</Kicker>
           <EditorialHeading size={21}>
-            {detail?.person.name ?? 'Loading...'}
+            {detail?.person?.name ?? (loading ? 'Loading...' : 'Person')}
           </EditorialHeading>
         </View>
       </View>
@@ -91,10 +114,11 @@ export default function PersonDetailScreen() {
           <ActivityIndicator size="small" color={colors.ink} />
         </View>
       ) : !detail ? (
-        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 }}>
-          <Text style={{ fontFamily: FONTS.sansRegular, color: colors.inkSecondary }}>
-            Person not found.
+        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 12 }}>
+          <Text style={{ fontFamily: FONTS.sansRegular, color: colors.inkSecondary, textAlign: 'center' }}>
+            {error || 'Person not found.'}
           </Text>
+          <NeoPopButton title="Retry" size="sm" variant="secondary" onPress={() => void load(true)} />
         </View>
       ) : (
         <ScrollView
@@ -111,16 +135,16 @@ export default function PersonDetailScreen() {
           <View style={{ flexDirection: 'row', gap: 10 }}>
             <CredCard accentCorners style={{ flex: 1, padding: 14, gap: 5 }}>
               <Kicker color={colors.income}>OWES YOU</Kicker>
-              <MoneyText paise={detail.outstandingReceivablesPaise} tone="income" size={18} />
+              <MoneyText paise={detail.outstandingReceivablesPaise ?? 0} tone="income" size={18} />
               <Text style={{ fontFamily: FONTS.sansRegular, fontSize: 11, color: colors.inkMuted }}>
-                {detail.activeLendingCount} active lending
+                {detail.activeLendingCount ?? 0} active lending
               </Text>
             </CredCard>
             <CredCard accentCorners style={{ flex: 1, padding: 14, gap: 5 }}>
               <Kicker color={colors.warning}>YOU OWE</Kicker>
-              <MoneyText paise={detail.outstandingPayablesPaise} tone="warning" size={18} />
+              <MoneyText paise={detail.outstandingPayablesPaise ?? 0} tone="warning" size={18} />
               <Text style={{ fontFamily: FONTS.sansRegular, fontSize: 11, color: colors.inkMuted }}>
-                {detail.activeBorrowingCount} active borrowing
+                {detail.activeBorrowingCount ?? 0} active borrowing
               </Text>
             </CredCard>
           </View>
@@ -143,15 +167,15 @@ export default function PersonDetailScreen() {
 
           {/* Obligations */}
           <View style={{ gap: 10 }}>
-            <Kicker>OBLIGATIONS ({detail.obligations.length})</Kicker>
-            {detail.obligations.length === 0 ? (
+            <Kicker>OBLIGATIONS ({obligations.length})</Kicker>
+            {obligations.length === 0 ? (
               <CredCard style={{ padding: 18 }}>
                 <Text style={{ fontFamily: FONTS.sansRegular, fontSize: 13, color: colors.inkSecondary }}>
                   No lending or borrowing obligations with {detail.person.name} yet.
                 </Text>
               </CredCard>
             ) : (
-              detail.obligations.map((ob) => (
+              obligations.map((ob) => (
                 <CredCard key={ob.id} style={{ padding: 14, gap: 10 }}>
                   <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
                     <View>
@@ -164,7 +188,7 @@ export default function PersonDetailScreen() {
                       </Text>
                     </View>
                     <CredBadge
-                      label={ob.status.replace('_', ' ')}
+                      label={(ob.status || 'active').replace('_', ' ')}
                       tone={ob.status === 'settled' ? 'success' : ob.status === 'overdue' ? 'danger' : 'warning'}
                     />
                   </View>
@@ -172,17 +196,17 @@ export default function PersonDetailScreen() {
                     <View>
                       <Kicker>REMAINING</Kicker>
                       <MoneyText
-                        paise={ob.remainingAmountPaise}
+                        paise={ob.remainingAmountPaise ?? 0}
                         tone={ob.direction === 'lent' ? 'income' : 'warning'}
                         size={16}
                       />
                     </View>
                     <View style={{ alignItems: 'flex-end' }}>
                       <Kicker>ORIGINAL</Kicker>
-                      <MoneyText paise={ob.originalAmountPaise} tone="muted" size={13} />
+                      <MoneyText paise={ob.originalAmountPaise ?? 0} tone="muted" size={13} />
                     </View>
                   </View>
-                  {ob.remainingAmountPaise > 0 && (
+                  {(ob.remainingAmountPaise ?? 0) > 0 && (
                     <NeoPopButton
                       title="Record Repayment"
                       size="sm"
@@ -196,11 +220,11 @@ export default function PersonDetailScreen() {
           </View>
 
           {/* Transactions */}
-          {detail.transactions.length > 0 && (
+          {transactions.length > 0 && (
             <View style={{ gap: 10 }}>
-              <Kicker>HISTORY ({detail.transactions.length})</Kicker>
+              <Kicker>HISTORY ({transactions.length})</Kicker>
               <CredCard>
-                {detail.transactions.map((tx, idx) => (
+                {transactions.map((tx, idx) => (
                   <View
                     key={tx.id}
                     style={{ borderTopWidth: idx === 0 ? 0 : 1, borderTopColor: colors.divider }}

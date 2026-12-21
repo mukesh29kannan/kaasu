@@ -30,7 +30,8 @@ import { FONTS } from '@/theme/tokens';
 import type { AccountDTO, LoanDetailDTO, LoanInstallmentDTO } from '@/types/finance';
 
 export default function LoanDetailScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const params = useLocalSearchParams<{ id?: string | string[] }>();
+  const id = Array.isArray(params.id) ? params.id[0] : params.id;
   const router = useRouter();
   const { colors, copy, refreshCounter, triggerRefresh, showToast } = useApp();
   const [detail, setDetail] = React.useState<LoanDetailDTO | null>(null);
@@ -51,7 +52,10 @@ export default function LoanDetailScreen() {
 
   const load = React.useCallback(
     async (isRefresh = false) => {
-      if (!id) return;
+      if (!id) {
+        setLoading(false);
+        return;
+      }
       if (isRefresh) setRefreshing(true);
       try {
         const [dRes, aRes] = await Promise.all([
@@ -62,12 +66,14 @@ export default function LoanDetailScreen() {
         const active = aRes.filter((a) => !a.isArchived);
         setAccounts(active);
         setAccountId((prev) => prev || active.find((a) => a.isDefault)?.id || active[0]?.id || '');
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Unable to load loan details', 'danger');
       } finally {
         setLoading(false);
         setRefreshing(false);
       }
     },
-    [id],
+    [id, showToast],
   );
 
   React.useEffect(() => {

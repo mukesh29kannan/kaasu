@@ -37,7 +37,7 @@ export function TransactionItem({
   onPress?: (tx: TransactionDTO) => void;
 }) {
   const { colors } = useApp();
-  const meta = META[tx.type];
+  const meta = META[tx.type] ?? META.expense;
   const signedAmount =
     tx.type === 'adjustment' ? tx.amountPaise : meta.sign === '-' ? -tx.amountPaise : tx.amountPaise;
 
