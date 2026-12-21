@@ -42,7 +42,7 @@ class KaasuWidgetModule(reactContext: ReactApplicationContext) :
 
 class KaasuWidgetPackage : ReactPackage {
     override fun createNativeModules(reactContext: ReactApplicationContext): List<NativeModule> =
-        listOf(KaasuWidgetModule(reactContext))
+        listOf(KaasuWidgetModule(reactContext), KaasuSmsModule(reactContext))
 
     override fun createViewManagers(
         reactContext: ReactApplicationContext

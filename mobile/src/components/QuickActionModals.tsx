@@ -17,6 +17,7 @@ import {
   readCachedJson,
   writeCachedJson,
 } from '@/lib/offline-queue';
+import { getAndroidSmsBridge } from '@/lib/widget-sync';
 import {
   formatPaise,
   getCreditCardOutstandingPaise,
@@ -340,6 +341,13 @@ export function QuickActionModals() {
               ? copy.toasts.transferSaved
               : copy.toasts.adjustmentSaved,
       );
+      if (modalSelection.smsAlertId) {
+        try {
+          getAndroidSmsBridge()?.dismissAlert(modalSelection.smsAlertId);
+        } catch {
+          // Non-blocking
+        }
+      }
       triggerRefresh();
       closeModal();
     } catch (err) {
@@ -352,6 +360,13 @@ export function QuickActionModals() {
           idempotencyKey,
           label: `${tag} · ₹${amount.trim()} · ${desc.trim()}`,
         });
+        if (modalSelection.smsAlertId) {
+          try {
+            getAndroidSmsBridge()?.dismissAlert(modalSelection.smsAlertId);
+          } catch {
+            // Non-blocking
+          }
+        }
         showToast('Saved offline — will sync automatically');
         closeModal();
         return;

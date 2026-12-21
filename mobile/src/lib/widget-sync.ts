@@ -34,10 +34,26 @@ interface AndroidWidgetBridgeModule {
   reloadAllWidgets(): void;
 }
 
+interface AndroidSmsBridgeModule {
+  setEnabled(enabled: boolean): void;
+  isEnabled(): Promise<boolean>;
+  setAccounts(json: string): void;
+  getPendingAlerts(): Promise<string>;
+  dismissAlert(id: string): void;
+  clearPendingAlerts(): void;
+  scanRecentSms(limit: number): Promise<string>;
+}
+
 function getAndroidWidgetBridge(): AndroidWidgetBridgeModule | null {
   if (Platform.OS !== 'android') return null;
   const mod = (NativeModules as { KaasuWidgetBridge?: AndroidWidgetBridgeModule })
     .KaasuWidgetBridge;
+  return mod ?? null;
+}
+
+export function getAndroidSmsBridge(): AndroidSmsBridgeModule | null {
+  if (Platform.OS !== 'android') return null;
+  const mod = (NativeModules as { KaasuSmsBridge?: AndroidSmsBridgeModule }).KaasuSmsBridge;
   return mod ?? null;
 }
 
@@ -458,6 +474,21 @@ export async function syncDashboardToWidget(
   const liquidAccounts = activeAccounts.filter((a) => a.type !== 'credit_card');
   const defaultAccount =
     liquidAccounts.find((a) => a.isDefault) || liquidAccounts[0] || activeAccounts[0] || null;
+
+  if (Platform.OS === 'android') {
+    try {
+      const smsAccounts = activeAccounts.map((a) => ({
+        id: a.id,
+        name: a.name,
+        institution: a.institution ?? '',
+        last4: a.last4 ?? '',
+        type: a.type,
+      }));
+      getAndroidSmsBridge()?.setAccounts(JSON.stringify(smsAccounts));
+    } catch {
+      // Non-blocking
+    }
+  }
 
   const token = getAuthToken();
   if (token) {

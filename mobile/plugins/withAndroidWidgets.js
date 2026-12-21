@@ -98,15 +98,32 @@ function withWidgetManifest(config) {
 
     const vaultName = `${pkg}.widget.KaasuVaultWidgetProvider`;
     const quickName = `${pkg}.widget.KaasuQuickExpenseWidgetProvider`;
+    const smsReceiverName = `${pkg}.widget.KaasuSmsReceiver`;
 
     mainApp.receiver = mainApp.receiver.filter((r) => {
       const name = r.$?.['android:name'];
       return (
         name !== vaultName &&
         name !== quickName &&
+        name !== smsReceiverName &&
         name !== '.widget.KaasuVaultWidgetProvider' &&
-        name !== '.widget.KaasuQuickExpenseWidgetProvider'
+        name !== '.widget.KaasuQuickExpenseWidgetProvider' &&
+        name !== '.widget.KaasuSmsReceiver'
       );
+    });
+
+    mainApp.receiver.push({
+      $: {
+        'android:name': smsReceiverName,
+        'android:exported': 'true',
+        'android:permission': 'android.permission.BROADCAST_SMS',
+      },
+      'intent-filter': [
+        {
+          $: { 'android:priority': '999' },
+          action: [{ $: { 'android:name': 'android.provider.Telephony.SMS_RECEIVED' } }],
+        },
+      ],
     });
 
     mainApp.receiver.push({

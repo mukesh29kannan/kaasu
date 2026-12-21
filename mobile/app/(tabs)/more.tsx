@@ -8,6 +8,7 @@ import {
   ChevronRight,
   CreditCard,
   Landmark,
+  MessageSquareText,
   Moon,
   Plus,
   ScanFace,
@@ -37,6 +38,12 @@ export default function MoreScreen() {
   const router = useRouter();
 
   const navItems = [
+    {
+      title: 'SMS Auto-Detect',
+      subtitle: 'Auto-read credit/debit SMS alerts & prefill entries',
+      icon: MessageSquareText,
+      onPress: () => router.push('/sms-alerts'),
+    },
     {
       title: 'Global Search',
       subtitle: 'Jump to transactions, people, loans, and categories',

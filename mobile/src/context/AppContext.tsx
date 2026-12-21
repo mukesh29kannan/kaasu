@@ -57,6 +57,7 @@ export interface ModalSelection {
   description?: string;
   categoryId?: string;
   notes?: string;
+  smsAlertId?: string;
 }
 
 export interface ToastMessage {

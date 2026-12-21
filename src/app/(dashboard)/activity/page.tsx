@@ -5,7 +5,16 @@ import { PageIntro } from '@/components/ui/page-intro';
 import { useRequestGate } from '@/lib/utils/use-request-gate';
 import * as React from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Download, Plus, Search, SlidersHorizontal, Undo2, Wallet, X } from 'lucide-react';
+import {
+  Download,
+  MessageSquareText,
+  Plus,
+  Search,
+  SlidersHorizontal,
+  Undo2,
+  Wallet,
+  X,
+} from 'lucide-react';
 import { toast } from 'sonner';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -15,6 +24,7 @@ import { Dialog, SheetDialogContent } from '@/components/ui/dialog';
 import { MoneyDisplay } from '@/components/ui/money-display';
 import { EmptyState, ErrorState, ListSkeleton } from '@/components/ui/states';
 import { TransactionRow } from '@/components/ui/transaction-row';
+import { SmsImportDialog } from '@/components/activity/sms-import-dialog';
 import { useQuickActions } from '@/components/layout/quick-action-context';
 import { apiFetch, readCachedGet } from '@/lib/api/client';
 import { formatDateIN, toISODateIST } from '@/lib/utils/date';
@@ -86,6 +96,7 @@ function ActivityContent() {
 
   const [editingTx, setEditingTx] = React.useState<TransactionDTO | null>(null);
   const [savingEdit, setSavingEdit] = React.useState(false);
+  const [smsOpen, setSmsOpen] = React.useState(false);
 
   React.useEffect(() => {
     if (search === debouncedSearch) return;
@@ -236,6 +247,10 @@ function ActivityContent() {
           <Button size="sm" variant="primary" onClick={() => openAction('expense')}>
             <Plus className="h-3.5 w-3.5" />
             New Entry
+          </Button>
+          <Button size="sm" variant="secondary" onClick={() => setSmsOpen(true)}>
+            <MessageSquareText className="h-3.5 w-3.5" />
+            Parse SMS
           </Button>
           <Button size="sm" variant="ghost" onClick={() => openAction('account')}>
             <Wallet className="h-3.5 w-3.5" />
@@ -630,6 +645,14 @@ function ActivityContent() {
           </SheetDialogContent>
         )}
       </Dialog>
+
+      <SmsImportDialog
+        open={smsOpen}
+        onOpenChange={setSmsOpen}
+        accounts={accounts}
+        categories={categories}
+        onSaved={triggerRefresh}
+      />
     </div>
   );
 }

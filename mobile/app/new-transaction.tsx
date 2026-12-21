@@ -31,6 +31,7 @@ export default function NewTransactionDeepLinkScreen() {
     categoryId?: string | string[];
     accountId?: string | string[];
     notes?: string | string[];
+    smsAlertId?: string | string[];
   }>();
   const handledRef = React.useRef(false);
 
@@ -62,6 +63,7 @@ export default function NewTransactionDeepLinkScreen() {
       categoryId: readParam(params.categoryId)?.trim() || undefined,
       accountId: readParam(params.accountId)?.trim() || undefined,
       notes: readParam(params.notes)?.trim() || undefined,
+      smsAlertId: readParam(params.smsAlertId)?.trim() || undefined,
     });
 
     router.replace('/(tabs)');
