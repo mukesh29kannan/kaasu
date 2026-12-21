@@ -9,7 +9,7 @@ import {
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { ChevronRight, UserPlus } from 'lucide-react-native';
+import { Bell, ChevronRight, UserPlus } from 'lucide-react-native';
 import { useApp } from '@/context/AppContext';
 import {
   CredBadge,
@@ -20,8 +20,10 @@ import {
   MoneyText,
   NeoPopButton,
 } from '@/components/CredUI';
+import { PaymentReminderModal } from '@/components/PaymentReminderModal';
 import { apiFetch } from '@/lib/api';
 import { formatDateIN } from '@/lib/paise';
+import type { PaymentReminderTarget } from '@/lib/payment-reminder';
 import { FONTS } from '@/theme/tokens';
 import type { ObligationDTO, PersonBalanceSummary } from '@/types/finance';
 
@@ -34,6 +36,7 @@ export default function PeopleScreen() {
   const [borrowedList, setBorrowedList] = React.useState<ObligationDTO[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [refreshing, setRefreshing] = React.useState(false);
+  const [remindTarget, setRemindTarget] = React.useState<PaymentReminderTarget | null>(null);
 
   const load = React.useCallback(async (isRefresh = false) => {
     if (isRefresh) setRefreshing(true);
@@ -211,7 +214,7 @@ export default function PeopleScreen() {
                         {entry.person.phone || entry.person.email || 'Tap to view separate ledgers'}
                       </Text>
                     </View>
-                    <View style={{ alignItems: 'flex-end', gap: 3 }}>
+                    <View style={{ alignItems: 'flex-end', gap: 5 }}>
                       {entry.outstandingReceivablesPaise > 0 && (
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
                           <Kicker color={colors.income}>OWES YOU</Kicker>
@@ -223,6 +226,35 @@ export default function PeopleScreen() {
                           <Kicker color={colors.warning}>YOU OWE</Kicker>
                           <MoneyText paise={entry.outstandingPayablesPaise} tone="warning" size={13} />
                         </View>
+                      )}
+                      {entry.outstandingReceivablesPaise > 0 && (
+                        <Pressable
+                          onPress={(e) => {
+                            e.stopPropagation();
+                            setRemindTarget({
+                              personName: entry.person.name,
+                              phone: entry.person.phone,
+                              email: entry.person.email,
+                              totalRemainingPaise: entry.outstandingReceivablesPaise,
+                              obligations: lentList.filter((o) => o.personId === entry.person.id),
+                            });
+                          }}
+                          style={{
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            gap: 4,
+                            borderWidth: 1,
+                            borderColor: colors.borderStrong,
+                            backgroundColor: colors.bg,
+                            paddingHorizontal: 8,
+                            paddingVertical: 4,
+                          }}
+                        >
+                          <Bell size={10} color={colors.income} />
+                          <Text style={{ fontFamily: FONTS.monoBold, fontSize: 9.5, color: colors.ink }}>
+                            REMIND
+                          </Text>
+                        </Pressable>
                       )}
                       {entry.outstandingReceivablesPaise === 0 && entry.outstandingPayablesPaise === 0 && (
                         <Kicker>SETTLED</Kicker>
@@ -286,12 +318,33 @@ export default function PeopleScreen() {
                   </View>
 
                   {ob.remainingAmountPaise > 0 && (
-                    <NeoPopButton
-                      title="Record Repayment"
-                      size="sm"
-                      variant="secondary"
-                      onPress={() => openModal('repayment', { obligationId: ob.id, personId: ob.personId })}
-                    />
+                    <View style={{ flexDirection: 'row', gap: 8 }}>
+                      <NeoPopButton
+                        title="Record Repayment"
+                        size="sm"
+                        variant="secondary"
+                        onPress={() => openModal('repayment', { obligationId: ob.id, personId: ob.personId })}
+                        style={{ flex: 1 }}
+                      />
+                      {ob.direction === 'lent' && (
+                        <NeoPopButton
+                          title="Remind"
+                          size="sm"
+                          variant="outline"
+                          icon={<Bell size={13} color={colors.ink} />}
+                          onPress={() => {
+                            const matched = people.find((p) => p.person.id === ob.personId)?.person;
+                            setRemindTarget({
+                              personName: ob.personName ?? matched?.name ?? 'Person',
+                              phone: ob.personPhone ?? matched?.phone,
+                              email: ob.personEmail ?? matched?.email,
+                              totalRemainingPaise: ob.remainingAmountPaise,
+                              obligations: [ob],
+                            });
+                          }}
+                        />
+                      )}
+                    </View>
                   )}
                 </CredCard>
               ))}
@@ -299,6 +352,7 @@ export default function PeopleScreen() {
           )}
         </ScrollView>
       )}
+      <PaymentReminderModal target={remindTarget} onClose={() => setRemindTarget(null)} />
     </SafeAreaView>
   );
 }

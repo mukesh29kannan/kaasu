@@ -5,7 +5,7 @@ import { useRequestGate } from '@/lib/utils/use-request-gate';
 import * as React from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { ArrowLeft, HandCoins, Mail, Pencil, Phone, Receipt } from 'lucide-react';
+import { ArrowLeft, Bell, HandCoins, Mail, Pencil, Phone, Receipt } from 'lucide-react';
 import { toast } from 'sonner';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -15,9 +15,11 @@ import { Dialog, SheetDialogContent } from '@/components/ui/dialog';
 import { MoneyDisplay } from '@/components/ui/money-display';
 import { EmptyState, ErrorState, ListSkeleton, StatCardSkeleton } from '@/components/ui/states';
 import { TransactionRow } from '@/components/ui/transaction-row';
+import { PaymentReminderDialog } from '@/components/people/payment-reminder-dialog';
 import { useQuickActions } from '@/components/layout/quick-action-context';
 import { apiFetch, readCachedGet } from '@/lib/api/client';
 import { formatDateIN } from '@/lib/utils/date';
+import type { PaymentReminderTarget } from '@/lib/reminders/payment-reminder';
 import type { PersonDetailDTO } from '@/services/person.service';
 import type { ObligationDTO } from '@/types/finance';
 
@@ -32,6 +34,7 @@ export default function PersonDetailPage() {
   const [error, setError] = React.useState<string | null>(null);
   const [editOpen, setEditOpen] = React.useState(false);
   const [savingPerson, setSavingPerson] = React.useState(false);
+  const [remindTarget, setRemindTarget] = React.useState<PaymentReminderTarget | null>(null);
 
   const beginloadDetail = useRequestGate();
   const loadDetail = React.useCallback(async () => {
@@ -125,6 +128,24 @@ export default function PersonDetailPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {detail.outstandingReceivablesPaise > 0 && (
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() =>
+                setRemindTarget({
+                  personName: detail.person.name,
+                  phone: detail.person.phone,
+                  email: detail.person.email,
+                  totalRemainingPaise: detail.outstandingReceivablesPaise,
+                  obligations: detail.lendingRecords,
+                })
+              }
+            >
+              <Bell className="h-3.5 w-3.5 text-income" />
+              Remind
+            </Button>
+          )}
           <Button size="sm" variant="outline" onClick={() => setEditOpen(true)}>
             <Pencil className="h-3.5 w-3.5" />
             Edit
@@ -195,6 +216,15 @@ export default function PersonDetailPage() {
           records={detail.lendingRecords}
           onRepay={(obligationId) =>
             openAction('repayment', { personId: detail.person.id, obligationId })
+          }
+          onRemind={(record) =>
+            setRemindTarget({
+              personName: detail.person.name,
+              phone: detail.person.phone,
+              email: detail.person.email,
+              totalRemainingPaise: record.remainingAmountPaise,
+              obligations: [record],
+            })
           }
         />
         <ObligationHistoryCard
@@ -283,6 +313,8 @@ export default function PersonDetailPage() {
           </form>
         </SheetDialogContent>
       </Dialog>
+
+      <PaymentReminderDialog target={remindTarget} onClose={() => setRemindTarget(null)} />
     </div>
   );
 }
@@ -291,10 +323,12 @@ function ObligationHistoryCard({
   title,
   records,
   onRepay,
+  onRemind,
 }: {
   title: string;
   records: ObligationDTO[];
   onRepay: (obligationId: string) => void;
+  onRemind?: (record: ObligationDTO) => void;
 }) {
   return (
     <Card>
@@ -355,10 +389,16 @@ function ObligationHistoryCard({
                 )}
                 {r.notes && <p className="text-xs text-foreground-secondary">{r.notes}</p>}
                 {r.remainingAmountPaise > 0 && (
-                  <div className="pt-1">
+                  <div className="pt-1 flex flex-wrap items-center gap-2">
                     <Button size="sm" variant="outline" onClick={() => onRepay(r.id)}>
                       Record Repayment
                     </Button>
+                    {onRemind && r.direction === 'lent' && (
+                      <Button size="sm" variant="secondary" onClick={() => onRemind(r)}>
+                        <Bell className="h-3.5 w-3.5" />
+                        Remind
+                      </Button>
+                    )}
                   </div>
                 )}
               </div>

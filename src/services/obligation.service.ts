@@ -37,37 +37,47 @@ export async function listObligations(
 
   const [docs, people, accounts] = await dbAll([
     () => ObligationModel.find(query).sort({ date: -1, createdAt: -1 }).lean(),
-    () => PersonModel.find({ userId: userObjId }).select('name').lean(),
+    () => PersonModel.find({ userId: userObjId }).select('name phone email').lean(),
     () => AccountModel.find({ userId: userObjId }).select('name').lean(),
   ]);
 
-  const personMap = new Map(people.map((p) => [p._id.toString(), p.name]));
+  const personMap = new Map(
+    people.map((p) => [
+      p._id.toString(),
+      { name: p.name, phone: p.phone || undefined, email: p.email || undefined },
+    ]),
+  );
   const accMap = new Map(accounts.map((a) => [a._id.toString(), a.name]));
   const now = new Date();
 
-  const serialized: ObligationDTO[] = docs.map((d) => ({
-    id: d._id.toString(),
-    direction: d.direction,
-    personId: d.personId.toString(),
-    personName: personMap.get(d.personId.toString()),
-    accountId: d.accountId.toString(),
-    accountName: accMap.get(d.accountId.toString()),
-    originalAmountPaise: d.originalAmountPaise,
-    repaidAmountPaise: d.repaidAmountPaise,
-    remainingAmountPaise: d.remainingAmountPaise,
-    date: d.date.toISOString(),
-    expectedRepaymentDate: d.expectedRepaymentDate?.toISOString(),
-    status: computeObligationStatus(
-      d.originalAmountPaise,
-      d.repaidAmountPaise,
-      d.expectedRepaymentDate,
-      now,
-    ),
-    notes: d.notes,
-    transactionId: d.transactionId?.toString(),
-    createdAt: d.createdAt.toISOString(),
-    updatedAt: d.updatedAt.toISOString(),
-  }));
+  const serialized: ObligationDTO[] = docs.map((d) => {
+    const personMeta = personMap.get(d.personId.toString());
+    return {
+      id: d._id.toString(),
+      direction: d.direction,
+      personId: d.personId.toString(),
+      personName: personMeta?.name,
+      personPhone: personMeta?.phone,
+      personEmail: personMeta?.email,
+      accountId: d.accountId.toString(),
+      accountName: accMap.get(d.accountId.toString()),
+      originalAmountPaise: d.originalAmountPaise,
+      repaidAmountPaise: d.repaidAmountPaise,
+      remainingAmountPaise: d.remainingAmountPaise,
+      date: d.date.toISOString(),
+      expectedRepaymentDate: d.expectedRepaymentDate?.toISOString(),
+      status: computeObligationStatus(
+        d.originalAmountPaise,
+        d.repaidAmountPaise,
+        d.expectedRepaymentDate,
+        now,
+      ),
+      notes: d.notes,
+      transactionId: d.transactionId?.toString(),
+      createdAt: d.createdAt.toISOString(),
+      updatedAt: d.updatedAt.toISOString(),
+    };
+  });
 
   if (filters.status) {
     return serialized.filter((item) => item.status === filters.status);

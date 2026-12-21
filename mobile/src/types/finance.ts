@@ -123,6 +123,8 @@ export interface ObligationDTO {
   direction: ObligationDirection;
   personId: string;
   personName?: string;
+  personPhone?: string;
+  personEmail?: string;
   accountId: string;
   accountName?: string;
   originalAmountPaise: number;
@@ -143,6 +145,8 @@ export interface RepaymentDTO {
   direction: ObligationDirection;
   personId: string;
   personName?: string;
+  personPhone?: string;
+  personEmail?: string;
   accountId: string;
   accountName?: string;
   amountPaise: number;
@@ -287,6 +291,69 @@ export interface AnalyticsDTO {
     totalKnownOutstandingPaise: number | null;
     overdueCount: number;
   };
+  monthOverMonth?: {
+    currentMonthLabel: string;
+    previousMonthLabel: string;
+    currentExpensePaise: number;
+    previousExpensePaise: number;
+    expenseDeltaPaise: number;
+    expenseDeltaPercent: number | null;
+    currentIncomePaise: number;
+    previousIncomePaise: number;
+    incomeDeltaPaise: number;
+    incomeDeltaPercent: number | null;
+    currentNetPaise: number;
+    previousNetPaise: number;
+    topCategorySpike: {
+      categoryId: string;
+      categoryName: string;
+      currentPaise: number;
+      previousPaise: number;
+      deltaPaise: number;
+      deltaPercent: number | null;
+    } | null;
+  };
+  cashflowForecast?: {
+    monthLabel: string;
+    daysElapsed: number;
+    daysInMonth: number;
+    daysRemaining: number;
+    currentLiquidBalancePaise: number;
+    spentSoFarPaise: number;
+    averageDailySpendPaise: number;
+    projectedRemainingSpendPaise: number;
+    projectedMonthExpensePaise: number;
+    upcomingEmisThisMonthPaise: number;
+    cardBillDuePaise: number;
+    projectedMonthEndBalancePaise: number;
+  };
+}
+
+export interface GlobalSearchResults {
+  transactions: Array<{
+    id: string;
+    description: string;
+    type: string;
+    amountPaise: number;
+    date: string;
+  }>;
+  people: Array<{
+    id: string;
+    name: string;
+    description?: string;
+  }>;
+  loans: Array<{
+    id: string;
+    name: string;
+    lender: string;
+    status: string;
+  }>;
+  categories: Array<{
+    id: string;
+    name: string;
+    kind: string;
+    color: string;
+  }>;
 }
 
 export interface UserSettingsDTO {

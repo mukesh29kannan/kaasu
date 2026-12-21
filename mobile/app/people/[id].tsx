@@ -9,7 +9,7 @@ import {
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { ArrowLeft } from 'lucide-react-native';
+import { ArrowLeft, Bell } from 'lucide-react-native';
 import { useApp } from '@/context/AppContext';
 import {
   CredBadge,
@@ -20,8 +20,10 @@ import {
   NeoPopButton,
 } from '@/components/CredUI';
 import { TransactionItem } from '@/components/TransactionItem';
+import { PaymentReminderModal } from '@/components/PaymentReminderModal';
 import { apiFetch } from '@/lib/api';
 import { formatDateIN } from '@/lib/paise';
+import type { PaymentReminderTarget } from '@/lib/payment-reminder';
 import { FONTS } from '@/theme/tokens';
 import type { ObligationDTO, PersonDetailDTO } from '@/types/finance';
 
@@ -34,6 +36,7 @@ export default function PersonDetailScreen() {
   const [loading, setLoading] = React.useState(true);
   const [refreshing, setRefreshing] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  const [remindTarget, setRemindTarget] = React.useState<PaymentReminderTarget | null>(null);
 
   const load = React.useCallback(
     async (isRefresh = false) => {
@@ -165,6 +168,24 @@ export default function PersonDetailScreen() {
             />
           </View>
 
+          {(detail.outstandingReceivablesPaise ?? 0) > 0 && (
+            <NeoPopButton
+              title={`Send Payment Reminder to ${detail.person.name}`}
+              size="sm"
+              variant="secondary"
+              icon={<Bell size={14} color={colors.income} />}
+              onPress={() =>
+                setRemindTarget({
+                  personName: detail.person.name,
+                  phone: detail.person.phone,
+                  email: detail.person.email,
+                  totalRemainingPaise: detail.outstandingReceivablesPaise ?? 0,
+                  obligations: obligations.filter((o) => o.direction === 'lent'),
+                })
+              }
+            />
+          )}
+
           {/* Obligations */}
           <View style={{ gap: 10 }}>
             <Kicker>OBLIGATIONS ({obligations.length})</Kicker>
@@ -207,12 +228,32 @@ export default function PersonDetailScreen() {
                     </View>
                   </View>
                   {(ob.remainingAmountPaise ?? 0) > 0 && (
-                    <NeoPopButton
-                      title="Record Repayment"
-                      size="sm"
-                      variant="secondary"
-                      onPress={() => openModal('repayment', { obligationId: ob.id, personId: detail.person.id })}
-                    />
+                    <View style={{ flexDirection: 'row', gap: 8 }}>
+                      <NeoPopButton
+                        title="Record Repayment"
+                        size="sm"
+                        variant="secondary"
+                        onPress={() => openModal('repayment', { obligationId: ob.id, personId: detail.person.id })}
+                        style={{ flex: 1 }}
+                      />
+                      {ob.direction === 'lent' && (
+                        <NeoPopButton
+                          title="Remind"
+                          size="sm"
+                          variant="outline"
+                          icon={<Bell size={13} color={colors.ink} />}
+                          onPress={() =>
+                            setRemindTarget({
+                              personName: detail.person.name,
+                              phone: detail.person.phone,
+                              email: detail.person.email,
+                              totalRemainingPaise: ob.remainingAmountPaise ?? 0,
+                              obligations: [ob],
+                            })
+                          }
+                        />
+                      )}
+                    </View>
                   )}
                 </CredCard>
               ))
@@ -237,6 +278,7 @@ export default function PersonDetailScreen() {
           )}
         </ScrollView>
       )}
+      <PaymentReminderModal target={remindTarget} onClose={() => setRemindTarget(null)} />
     </SafeAreaView>
   );
 }

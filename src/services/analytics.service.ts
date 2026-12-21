@@ -1,5 +1,6 @@
 import { dbAll } from '@/lib/db/mongoose';
 import mongoose from 'mongoose';
+import { AccountModel } from '@/models/Account';
 import { TransactionModel } from '@/models/Transaction';
 import { CategoryModel } from '@/models/Category';
 import { connectDB } from '@/lib/db/mongoose';
@@ -8,6 +9,7 @@ import {
   calculateExpenseTotal,
   calculateIncomeTotal,
   calculateObligationTotals,
+  calculateTotalCashBalance,
 } from '@/lib/money/accounting';
 import {
   DEFAULT_TIMEZONE,
@@ -17,7 +19,9 @@ import {
   parseDateInputIST,
   toISODateIST,
   toYearMonthIST,
+  toZonedDate,
 } from '@/lib/utils/date';
+import { serializeAccount } from './account.service';
 import { listObligations } from './obligation.service';
 import { listLoansWithOverview } from './loan.service';
 
@@ -80,6 +84,42 @@ export interface AnalyticsDTO {
     totalKnownOutstandingPaise: number | null;
     hasUnknownPrincipal: boolean;
   };
+  monthOverMonth: {
+    currentMonthLabel: string;
+    previousMonthLabel: string;
+    currentExpensePaise: number;
+    previousExpensePaise: number;
+    expenseDeltaPaise: number;
+    expenseDeltaPercent: number | null;
+    currentIncomePaise: number;
+    previousIncomePaise: number;
+    incomeDeltaPaise: number;
+    incomeDeltaPercent: number | null;
+    currentNetPaise: number;
+    previousNetPaise: number;
+    topCategorySpike: {
+      categoryId: string;
+      categoryName: string;
+      currentPaise: number;
+      previousPaise: number;
+      deltaPaise: number;
+      deltaPercent: number | null;
+    } | null;
+  };
+  cashflowForecast: {
+    monthLabel: string;
+    daysElapsed: number;
+    daysInMonth: number;
+    daysRemaining: number;
+    currentLiquidBalancePaise: number;
+    spentSoFarPaise: number;
+    averageDailySpendPaise: number;
+    projectedRemainingSpendPaise: number;
+    projectedMonthExpensePaise: number;
+    upcomingEmisThisMonthPaise: number;
+    cardBillDuePaise: number;
+    projectedMonthEndBalancePaise: number;
+  };
 }
 
 export async function getAnalyticsReport(
@@ -102,19 +142,45 @@ export async function getAnalyticsReport(
     ? getDayBoundsInTz(parseDateInputIST(options.endDate)).end
     : getMonthBoundsInTz(lastMonth.year, lastMonth.month, DEFAULT_TIMEZONE).end;
 
-  const [txDocs, categoryDocs, obligations, loansOverview] = await dbAll([
+  const recentTwoMonths = getRecentMonthKeys(2, now, DEFAULT_TIMEZONE);
+  const prevMonthMeta = recentTwoMonths[0]!;
+  const currMonthMeta = recentTwoMonths[1]!;
+  const prevMonthStart = getMonthBoundsInTz(
+    prevMonthMeta.year,
+    prevMonthMeta.month,
+    DEFAULT_TIMEZONE,
+  ).start;
+  const currMonthBounds = getMonthBoundsInTz(
+    currMonthMeta.year,
+    currMonthMeta.month,
+    DEFAULT_TIMEZONE,
+  );
+
+  const queryStart = rangeStart.getTime() <= prevMonthStart.getTime() ? rangeStart : prevMonthStart;
+  const queryEnd =
+    rangeEnd.getTime() >= currMonthBounds.end.getTime() ? rangeEnd : currMonthBounds.end;
+
+  const [allTxDocs, categoryDocs, accountDocs, obligations, loansOverview] = await dbAll([
     () =>
       TransactionModel.find({
         userId: userObjId,
-        date: { $gte: rangeStart, $lte: rangeEnd },
+        date: { $gte: queryStart, $lte: queryEnd },
         isReversed: false,
       })
         .sort({ date: 1 })
         .lean(),
     () => CategoryModel.find({ userId: userObjId }).select('name color kind').lean(),
+    () => AccountModel.find({ userId: userObjId, isArchived: false }).lean(),
     () => listObligations(userId),
     () => listLoansWithOverview(userId, now),
   ]);
+
+  const rangeStartMs = rangeStart.getTime();
+  const rangeEndMs = rangeEnd.getTime();
+  const txDocs = allTxDocs.filter((tx) => {
+    const ms = tx.date.getTime();
+    return ms >= rangeStartMs && ms <= rangeEndMs;
+  });
 
   const catMap = new Map(
     categoryDocs.map((c) => [c._id.toString(), { name: c.name, color: c.color }]),
@@ -261,6 +327,111 @@ export async function getAnalyticsReport(
     })),
   );
 
+  // --- Month-over-Month (current IST month vs previous IST month) ---
+  let currMonthIncomePaise = 0;
+  let currMonthExpensePaise = 0;
+  let prevMonthIncomePaise = 0;
+  let prevMonthExpensePaise = 0;
+  const currMonthCatExp = new Map<string, { categoryName: string; totalPaise: number }>();
+  const prevMonthCatExp = new Map<string, { categoryName: string; totalPaise: number }>();
+
+  const recordMoMCat = (
+    target: Map<string, { categoryName: string; totalPaise: number }>,
+    cid: string,
+    categoryName: string,
+    amountPaise: number,
+  ) => {
+    const prev = target.get(cid);
+    target.set(cid, {
+      categoryName,
+      totalPaise: addPaise(prev?.totalPaise ?? 0, amountPaise),
+    });
+  };
+
+  for (const tx of allTxDocs) {
+    const mk = toYearMonthIST(tx.date, DEFAULT_TIMEZONE);
+    const isCurr = mk === currMonthMeta.key;
+    const isPrev = mk === prevMonthMeta.key;
+    if (!isCurr && !isPrev) continue;
+
+    if (tx.type === 'income') {
+      if (isCurr) currMonthIncomePaise = addPaise(currMonthIncomePaise, tx.amountPaise);
+      else prevMonthIncomePaise = addPaise(prevMonthIncomePaise, tx.amountPaise);
+    } else if (tx.type === 'expense') {
+      const cid = tx.categoryId?.toString() ?? 'uncategorized';
+      const cname = tx.categoryId ? (catMap.get(cid)?.name ?? 'Uncategorized') : 'Uncategorized';
+      if (isCurr) {
+        currMonthExpensePaise = addPaise(currMonthExpensePaise, tx.amountPaise);
+        recordMoMCat(currMonthCatExp, cid, cname, tx.amountPaise);
+      } else {
+        prevMonthExpensePaise = addPaise(prevMonthExpensePaise, tx.amountPaise);
+        recordMoMCat(prevMonthCatExp, cid, cname, tx.amountPaise);
+      }
+    } else if (
+      tx.type === 'emi_payment' &&
+      typeof tx.interestComponentPaise === 'number' &&
+      tx.interestComponentPaise > 0
+    ) {
+      if (isCurr) {
+        currMonthExpensePaise = addPaise(currMonthExpensePaise, tx.interestComponentPaise);
+        recordMoMCat(currMonthCatExp, 'loan-interest', 'Loan interest', tx.interestComponentPaise);
+      } else {
+        prevMonthExpensePaise = addPaise(prevMonthExpensePaise, tx.interestComponentPaise);
+        recordMoMCat(prevMonthCatExp, 'loan-interest', 'Loan interest', tx.interestComponentPaise);
+      }
+    }
+  }
+
+  let topCategorySpike: AnalyticsDTO['monthOverMonth']['topCategorySpike'] = null;
+  for (const [cid, currEntry] of currMonthCatExp.entries()) {
+    const prevPaise = prevMonthCatExp.get(cid)?.totalPaise ?? 0;
+    const deltaPaise = currEntry.totalPaise - prevPaise;
+    if (deltaPaise > 0 && (!topCategorySpike || deltaPaise > topCategorySpike.deltaPaise)) {
+      topCategorySpike = {
+        categoryId: cid,
+        categoryName: currEntry.categoryName,
+        currentPaise: currEntry.totalPaise,
+        previousPaise: prevPaise,
+        deltaPaise,
+        deltaPercent: prevPaise > 0 ? Math.round((deltaPaise / prevPaise) * 1000) / 10 : null,
+      };
+    }
+  }
+
+  const expenseDeltaPaise = currMonthExpensePaise - prevMonthExpensePaise;
+  const incomeDeltaPaise = currMonthIncomePaise - prevMonthIncomePaise;
+
+  // --- Cashflow Forecast (projected end of current IST month) ---
+  const zonedNow = toZonedDate(now, DEFAULT_TIMEZONE);
+  const daysInMonth = new Date(currMonthMeta.year, currMonthMeta.month, 0).getDate();
+  const daysElapsed = Math.min(daysInMonth, Math.max(1, zonedNow.getDate()));
+  const daysRemaining = Math.max(0, daysInMonth - daysElapsed);
+
+  const serializedAccounts = accountDocs.map((a) => serializeAccount(a));
+  const currentLiquidBalancePaise = calculateTotalCashBalance(serializedAccounts);
+  const cardBillDuePaise = serializedAccounts
+    .filter((a) => !a.isArchived && a.type === 'credit_card' && a.currentBalancePaise < 0)
+    .reduce((sum, a) => addPaise(sum, Math.abs(a.currentBalancePaise)), 0);
+
+  const seenEmiIds = new Set<string>();
+  let upcomingEmisThisMonthPaise = 0;
+  for (const emi of [...loansOverview.overdueEmis, ...loansOverview.upcomingEmis]) {
+    if (seenEmiIds.has(emi.id)) continue;
+    seenEmiIds.add(emi.id);
+    if (new Date(emi.dueDate).getTime() <= currMonthBounds.end.getTime()) {
+      upcomingEmisThisMonthPaise = addPaise(upcomingEmisThisMonthPaise, emi.remainingAmountPaise);
+    }
+  }
+
+  const averageDailySpendPaise = Math.round(currMonthExpensePaise / daysElapsed);
+  const projectedRemainingSpendPaise = averageDailySpendPaise * daysRemaining;
+  const projectedMonthExpensePaise = addPaise(currMonthExpensePaise, projectedRemainingSpendPaise);
+  const projectedMonthEndBalancePaise =
+    currentLiquidBalancePaise -
+    projectedRemainingSpendPaise -
+    upcomingEmisThisMonthPaise -
+    cardBillDuePaise;
+
   return {
     period: {
       months,
@@ -295,6 +466,41 @@ export async function getAnalyticsReport(
       paidCount: loansOverview.summary.paidCount,
       totalKnownOutstandingPaise: loansOverview.summary.totalKnownOutstandingPaise,
       hasUnknownPrincipal: loansOverview.summary.hasUnknownPrincipal,
+    },
+    monthOverMonth: {
+      currentMonthLabel: currMonthMeta.label,
+      previousMonthLabel: prevMonthMeta.label,
+      currentExpensePaise: currMonthExpensePaise,
+      previousExpensePaise: prevMonthExpensePaise,
+      expenseDeltaPaise,
+      expenseDeltaPercent:
+        prevMonthExpensePaise > 0
+          ? Math.round((expenseDeltaPaise / prevMonthExpensePaise) * 1000) / 10
+          : null,
+      currentIncomePaise: currMonthIncomePaise,
+      previousIncomePaise: prevMonthIncomePaise,
+      incomeDeltaPaise,
+      incomeDeltaPercent:
+        prevMonthIncomePaise > 0
+          ? Math.round((incomeDeltaPaise / prevMonthIncomePaise) * 1000) / 10
+          : null,
+      currentNetPaise: currMonthIncomePaise - currMonthExpensePaise,
+      previousNetPaise: prevMonthIncomePaise - prevMonthExpensePaise,
+      topCategorySpike,
+    },
+    cashflowForecast: {
+      monthLabel: currMonthMeta.label,
+      daysElapsed,
+      daysInMonth,
+      daysRemaining,
+      currentLiquidBalancePaise,
+      spentSoFarPaise: currMonthExpensePaise,
+      averageDailySpendPaise,
+      projectedRemainingSpendPaise,
+      projectedMonthExpensePaise,
+      upcomingEmisThisMonthPaise,
+      cardBillDuePaise,
+      projectedMonthEndBalancePaise,
     },
   };
 }

@@ -30,8 +30,6 @@ const eslintConfig = [
       'playwright-report/**',
       'test-results/**',
       'coverage/**',
-      'ios/**',
-      'capacitor-web/**',
       'mobile/**',
     ],
   },

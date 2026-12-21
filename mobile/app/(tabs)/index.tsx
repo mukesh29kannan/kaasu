@@ -19,6 +19,7 @@ import {
   Moon,
   Plus,
   RefreshCw,
+  Search,
   Sun,
 } from 'lucide-react-native';
 import { useApp } from '@/context/AppContext';
@@ -31,7 +32,9 @@ import {
   NeoPopButton,
 } from '@/components/CredUI';
 import { TransactionItem } from '@/components/TransactionItem';
+import { OfflineQueueBanner } from '@/components/OfflineQueueBanner';
 import { apiFetch } from '@/lib/api';
+import { isLikelyNetworkError, readCachedJson, writeCachedJson } from '@/lib/offline-queue';
 import {
   calculateCreditCardSummary,
   formatDateIN,
@@ -61,6 +64,7 @@ export default function HomeScreen() {
   const [loading, setLoading] = React.useState(true);
   const [refreshing, setRefreshing] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  const [showingCached, setShowingCached] = React.useState(false);
 
   const load = React.useCallback(async (isRefresh = false) => {
     if (isRefresh) setRefreshing(true);
@@ -68,8 +72,18 @@ export default function HomeScreen() {
     try {
       const summary = await apiFetch<DashboardSummaryDTO>('/api/dashboard');
       setData(summary);
+      setShowingCached(false);
+      void writeCachedJson('dashboard', summary);
       void syncDashboardToWidget(summary, showPaise);
     } catch (err) {
+      if (isLikelyNetworkError(err)) {
+        const cached = await readCachedJson<DashboardSummaryDTO>('dashboard');
+        if (cached) {
+          setData(cached);
+          setShowingCached(true);
+          return;
+        }
+      }
       setError(err instanceof Error ? err.message : 'Unable to load dashboard.');
     } finally {
       setLoading(false);
@@ -119,7 +133,22 @@ export default function HomeScreen() {
           <Kicker>{greeting.toUpperCase()} · {data?.systemStatus.monthLabel?.toUpperCase() ?? 'IST'}</Kicker>
           <EditorialHeading size={22}>{firstName}</EditorialHeading>
         </View>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <Pressable
+            onPress={() => router.push('/search')}
+            accessibilityLabel="Global search"
+            style={{
+              width: 38,
+              height: 38,
+              borderWidth: 1,
+              borderColor: colors.borderStrong,
+              backgroundColor: colors.surface,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <Search size={16} color={colors.ink} />
+          </Pressable>
           <Pressable
             onPress={toggleTheme}
             accessibilityLabel="Toggle theme"
@@ -172,6 +201,15 @@ export default function HomeScreen() {
             />
           }
         >
+          <OfflineQueueBanner />
+          {showingCached && (
+            <CredCard style={{ padding: 12, borderColor: colors.borderStrong, gap: 3 }}>
+              <Kicker>OFFLINE · SHOWING CACHED LEDGER</Kicker>
+              <Text style={{ fontFamily: FONTS.sansRegular, fontSize: 12, color: colors.inkSecondary }}>
+                You can still record new expenses — they will queue and sync automatically once online.
+              </Text>
+            </CredCard>
+          )}
           {error && (
             <CredCard style={{ padding: 14, borderColor: colors.danger, gap: 8 }}>
               <Kicker color={colors.danger}>SYNC ERROR</Kicker>

@@ -423,6 +423,194 @@ export default function InsightsPage() {
         </Card>
       </div>
 
+      {/* Month-over-Month & Cashflow Forecast */}
+      {data.monthOverMonth && data.cashflowForecast && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          <Card>
+            <CardHeader>
+              <div>
+                <CardTitle>Month-over-Month</CardTitle>
+                <p className="text-xs text-foreground-muted mt-0.5">
+                  {data.monthOverMonth.currentMonthLabel} vs{' '}
+                  {data.monthOverMonth.previousMonthLabel}
+                </p>
+              </div>
+              <Badge
+                variant={
+                  data.monthOverMonth.expenseDeltaPercent === null
+                    ? 'mono'
+                    : data.monthOverMonth.expenseDeltaPaise <= 0
+                      ? 'success'
+                      : 'danger'
+                }
+              >
+                {data.monthOverMonth.expenseDeltaPercent === null
+                  ? 'First Active Month'
+                  : `${data.monthOverMonth.expenseDeltaPaise <= 0 ? '↓' : '↑'} ${Math.abs(data.monthOverMonth.expenseDeltaPercent)}% Spend`}
+              </Badge>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="grid grid-cols-3 gap-3">
+                <div className="border border-border bg-background-secondary/45 p-3">
+                  <p className="editorial-eyebrow">Expenses</p>
+                  <MoneyDisplay
+                    paise={data.monthOverMonth.currentExpensePaise}
+                    className="mt-1 block text-sm font-semibold"
+                  />
+                  <p className="mt-1 font-mono text-[10.5px] tabular-nums text-foreground-muted">
+                    {data.monthOverMonth.expenseDeltaPaise === 0
+                      ? 'Flat'
+                      : `${data.monthOverMonth.expenseDeltaPaise > 0 ? '+' : '-'}${formatPaiseCompact(Math.abs(data.monthOverMonth.expenseDeltaPaise))}`}
+                  </p>
+                </div>
+                <div className="border border-border bg-background-secondary/45 p-3">
+                  <p className="editorial-eyebrow">Income</p>
+                  <MoneyDisplay
+                    paise={data.monthOverMonth.currentIncomePaise}
+                    tone={data.monthOverMonth.currentIncomePaise > 0 ? 'income' : 'muted'}
+                    className="mt-1 block text-sm font-semibold"
+                  />
+                  <p className="mt-1 font-mono text-[10.5px] tabular-nums text-foreground-muted">
+                    {data.monthOverMonth.incomeDeltaPaise === 0
+                      ? 'Flat'
+                      : `${data.monthOverMonth.incomeDeltaPaise > 0 ? '+' : '-'}${formatPaiseCompact(Math.abs(data.monthOverMonth.incomeDeltaPaise))}`}
+                  </p>
+                </div>
+                <div className="border border-border bg-background-secondary/45 p-3">
+                  <p className="editorial-eyebrow">Net</p>
+                  <MoneyDisplay
+                    paise={data.monthOverMonth.currentNetPaise}
+                    tone="auto"
+                    showSign
+                    className="mt-1 block text-sm font-semibold"
+                  />
+                  <p className="mt-1 font-mono text-[10.5px] tabular-nums text-foreground-muted">
+                    Prev {data.monthOverMonth.previousNetPaise >= 0 ? '+' : '-'}
+                    {formatPaiseCompact(Math.abs(data.monthOverMonth.previousNetPaise))}
+                  </p>
+                </div>
+              </div>
+
+              {data.monthOverMonth.topCategorySpike ? (
+                <div className="flex items-center justify-between gap-3 border border-border bg-background px-3.5 py-2.5 text-xs">
+                  <div className="min-w-0">
+                    <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-foreground-muted">
+                      Top Category Increase
+                    </p>
+                    <p className="font-medium text-foreground truncate mt-0.5">
+                      {data.monthOverMonth.topCategorySpike.categoryName}
+                    </p>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <MoneyDisplay
+                      paise={data.monthOverMonth.topCategorySpike.deltaPaise}
+                      tone="expense"
+                      showSign
+                      className="text-xs font-semibold block"
+                    />
+                    <span className="font-mono text-[10px] text-foreground-muted">
+                      {data.monthOverMonth.topCategorySpike.deltaPercent !== null
+                        ? `+${data.monthOverMonth.topCategorySpike.deltaPercent}% vs ${data.monthOverMonth.previousMonthLabel}`
+                        : `New in ${data.monthOverMonth.currentMonthLabel}`}
+                    </span>
+                  </div>
+                </div>
+              ) : (
+                <p className="text-xs text-foreground-muted">
+                  No category spending increases compared to{' '}
+                  {data.monthOverMonth.previousMonthLabel}.
+                </p>
+              )}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <div>
+                <CardTitle>Cashflow Forecast</CardTitle>
+                <p className="text-xs text-foreground-muted mt-0.5">
+                  Day {data.cashflowForecast.daysElapsed} of {data.cashflowForecast.daysInMonth} ·{' '}
+                  {data.cashflowForecast.daysRemaining}d remaining
+                </p>
+              </div>
+              <Badge
+                variant={
+                  data.cashflowForecast.projectedMonthEndBalancePaise < 0 ? 'danger' : 'success'
+                }
+              >
+                {data.cashflowForecast.projectedMonthEndBalancePaise < 0
+                  ? 'Projected Deficit'
+                  : 'On Track'}
+              </Badge>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="flex items-end justify-between gap-3">
+                <div>
+                  <p className="editorial-eyebrow">Projected Month-End Liquid</p>
+                  <MoneyDisplay
+                    paise={data.cashflowForecast.projectedMonthEndBalancePaise}
+                    tone={
+                      data.cashflowForecast.projectedMonthEndBalancePaise < 0 ? 'expense' : 'income'
+                    }
+                    className="mt-1 block text-2xl font-semibold"
+                  />
+                </div>
+                <div className="text-right">
+                  <p className="editorial-eyebrow">Avg Daily Burn</p>
+                  <MoneyDisplay
+                    paise={data.cashflowForecast.averageDailySpendPaise}
+                    className="mt-1 block text-sm font-semibold"
+                  />
+                </div>
+              </div>
+
+              <div className="h-1.5 w-full overflow-hidden bg-background border border-border">
+                <div
+                  className="h-full bg-foreground"
+                  style={{
+                    width: `${Math.min(100, Math.round((data.cashflowForecast.daysElapsed / Math.max(1, data.cashflowForecast.daysInMonth)) * 100))}%`,
+                  }}
+                />
+              </div>
+
+              <div className="grid grid-cols-3 gap-2.5 text-xs">
+                <div className="border border-border bg-background-secondary/45 p-2.5">
+                  <p className="font-mono text-[9.5px] uppercase tracking-[0.12em] text-foreground-muted">
+                    Est. Rest Spend
+                  </p>
+                  <MoneyDisplay
+                    paise={data.cashflowForecast.projectedRemainingSpendPaise}
+                    className="mt-1 block text-xs font-semibold"
+                  />
+                </div>
+                <div className="border border-border bg-background-secondary/45 p-2.5">
+                  <p className="font-mono text-[9.5px] uppercase tracking-[0.12em] text-foreground-muted">
+                    EMIs Due
+                  </p>
+                  <MoneyDisplay
+                    paise={data.cashflowForecast.upcomingEmisThisMonthPaise}
+                    tone={
+                      data.cashflowForecast.upcomingEmisThisMonthPaise > 0 ? 'warning' : 'muted'
+                    }
+                    className="mt-1 block text-xs font-semibold"
+                  />
+                </div>
+                <div className="border border-border bg-background-secondary/45 p-2.5">
+                  <p className="font-mono text-[9.5px] uppercase tracking-[0.12em] text-foreground-muted">
+                    Card Dues
+                  </p>
+                  <MoneyDisplay
+                    paise={data.cashflowForecast.cardBillDuePaise}
+                    tone={data.cashflowForecast.cardBillDuePaise > 0 ? 'warning' : 'muted'}
+                    className="mt-1 block text-xs font-semibold"
+                  />
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
       {/* Monthly Comparison Chart */}
       <Card>
         <CardHeader>

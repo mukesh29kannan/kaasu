@@ -4,7 +4,7 @@ import { PageIntro } from '@/components/ui/page-intro';
 import { useRequestGate } from '@/lib/utils/use-request-gate';
 import * as React from 'react';
 import Link from 'next/link';
-import { HandCoins, Plus, Receipt } from 'lucide-react';
+import { Bell, HandCoins, Plus, Receipt } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -12,11 +12,13 @@ import { FieldLabel, Input, Select, Textarea } from '@/components/ui/input';
 import { Dialog, SheetDialogContent } from '@/components/ui/dialog';
 import { MoneyDisplay } from '@/components/ui/money-display';
 import { EmptyState, ErrorState, ListSkeleton } from '@/components/ui/states';
+import { PaymentReminderDialog } from '@/components/people/payment-reminder-dialog';
 import { useQuickActions } from '@/components/layout/quick-action-context';
 import { useKaasuVibe } from '@/lib/copy/use-kaasu-vibe';
 import { apiFetch, createIdempotencyKey, readCachedGet } from '@/lib/api/client';
 import { formatPaise, paiseToRupeeString } from '@/lib/money/paise';
 import { formatDateIN, toISODateIST } from '@/lib/utils/date';
+import type { PaymentReminderTarget } from '@/lib/reminders/payment-reminder';
 import type { AccountDTO, ObligationDirection, ObligationDTO } from '@/types/finance';
 
 export function ObligationsLedgerView({ direction }: { direction: ObligationDirection }) {
@@ -37,6 +39,7 @@ export function ObligationsLedgerView({ direction }: { direction: ObligationDire
   const [repayTarget, setRepayTarget] = React.useState<ObligationDTO | null>(null);
   const [repayAmount, setRepayAmount] = React.useState('');
   const [submitting, setSubmitting] = React.useState(false);
+  const [remindTarget, setRemindTarget] = React.useState<PaymentReminderTarget | null>(null);
 
   const loadAccounts = React.useCallback(async () => {
     try {
@@ -338,7 +341,25 @@ export function ObligationsLedgerView({ direction }: { direction: ObligationDire
                 </div>
 
                 {item.remainingAmountPaise > 0 && (
-                  <div className="pt-1 flex justify-end">
+                  <div className="pt-1 flex flex-wrap justify-end gap-2">
+                    {direction === 'lent' && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() =>
+                          setRemindTarget({
+                            personName: item.personName || 'Person',
+                            phone: item.personPhone,
+                            email: item.personEmail,
+                            totalRemainingPaise: item.remainingAmountPaise,
+                            obligations: [item],
+                          })
+                        }
+                      >
+                        <Bell className="h-3.5 w-3.5" />
+                        Remind
+                      </Button>
+                    )}
                     <Button
                       size="sm"
                       variant="secondary"
@@ -429,6 +450,8 @@ export function ObligationsLedgerView({ direction }: { direction: ObligationDire
           </SheetDialogContent>
         )}
       </Dialog>
+
+      <PaymentReminderDialog target={remindTarget} onClose={() => setRemindTarget(null)} />
     </div>
   );
 }

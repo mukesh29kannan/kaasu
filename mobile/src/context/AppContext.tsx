@@ -17,6 +17,18 @@ import {
   syncDashboardToWidget,
   syncWidgetAuthToken,
 } from '@/lib/widget-sync';
+import {
+  clearOfflineCaches,
+  clearOfflineQueue,
+  enqueueOfflineMutation,
+  flushOfflineQueue,
+  getOfflineQueue,
+  isLikelyNetworkError,
+  readCachedJson,
+  removeOfflineMutation,
+  writeCachedJson,
+  type QueuedMutation,
+} from '@/lib/offline-queue';
 import { getKaasuCopy, type KaasuVibe } from '@/lib/tanglish';
 import { DARK_COLORS, LIGHT_COLORS, type KaasuColors, type ResolvedTheme } from '@/theme/tokens';
 import type { AuthUser, DashboardSummaryDTO, UserSettingsDTO } from '@/types/finance';
@@ -80,6 +92,17 @@ interface AppContextValue {
   closeModal: () => void;
   toast: ToastMessage | null;
   showToast: (text: string, tone?: 'default' | 'success' | 'danger') => void;
+  pendingQueue: QueuedMutation[];
+  isSyncingQueue: boolean;
+  enqueueOfflineAction: (input: {
+    path: string;
+    method: 'POST' | 'PATCH' | 'DELETE';
+    body: string;
+    idempotencyKey: string;
+    label: string;
+  }) => Promise<void>;
+  syncOfflineQueue: (opts?: { silent?: boolean }) => Promise<void>;
+  removePendingAction: (id: string) => Promise<void>;
   signIn: (email: string, password: string) => Promise<void>;
   signUp: (name: string, email: string, password: string) => Promise<void>;
   signOut: () => Promise<void>;
@@ -107,6 +130,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [activeModal, setActiveModal] = React.useState<ModalKind>(null);
   const [modalSelection, setModalSelection] = React.useState<ModalSelection>({});
   const [toast, setToast] = React.useState<ToastMessage | null>(null);
+  const [pendingQueue, setPendingQueue] = React.useState<QueuedMutation[]>([]);
+  const [isSyncingQueue, setIsSyncingQueue] = React.useState(false);
   const toastTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const wentToBackgroundRef = React.useRef(false);
   const promptingBiometricRef = React.useRef(false);
@@ -131,23 +156,75 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setActiveModal(null);
       setIsLocked(false);
       setIsAppObscured(false);
+      setPendingQueue([]);
       clearWidgetSnapshot();
+      void clearOfflineQueue();
+      void clearOfflineCaches();
     });
     return () => setUnauthorizedHandler(null);
+  }, []);
+
+  const syncOfflineQueue = React.useCallback(
+    async (opts: { silent?: boolean } = {}) => {
+      setIsSyncingQueue(true);
+      try {
+        const res = await flushOfflineQueue();
+        const latest = await getOfflineQueue();
+        setPendingQueue(latest);
+        if (res.syncedCount > 0) {
+          setRefreshCounter((c) => c + 1);
+          showToast(
+            `Synced ${res.syncedCount} offline ${res.syncedCount === 1 ? 'entry' : 'entries'}`,
+          );
+        } else if (res.droppedCount > 0) {
+          showToast(
+            `${res.droppedCount} invalid offline ${res.droppedCount === 1 ? 'entry was' : 'entries were'} discarded`,
+            'danger',
+          );
+        } else if (!opts.silent && res.remainingCount > 0 && !res.unauthorized) {
+          showToast('Still offline — will retry automatically', 'danger');
+        }
+      } finally {
+        setIsSyncingQueue(false);
+      }
+    },
+    [showToast],
+  );
+
+  const enqueueOfflineAction = React.useCallback(
+    async (input: {
+      path: string;
+      method: 'POST' | 'PATCH' | 'DELETE';
+      body: string;
+      idempotencyKey: string;
+      label: string;
+    }) => {
+      const next = await enqueueOfflineMutation(input);
+      setPendingQueue(next);
+    },
+    [],
+  );
+
+  const removePendingAction = React.useCallback(async (id: string) => {
+    const next = await removeOfflineMutation(id);
+    setPendingQueue(next);
   }, []);
 
   React.useEffect(() => {
     let active = true;
     (async () => {
       try {
-        const [{ token }, savedTheme, savedVibe, savedBioLock, bioCaps] = await Promise.all([
-          initApiClient(),
-          AsyncStorage.getItem(THEME_STORAGE_KEY),
-          AsyncStorage.getItem(VIBE_STORAGE_KEY),
-          AsyncStorage.getItem(BIOMETRIC_STORAGE_KEY),
-          getBiometricCapabilities(),
-        ]);
+        const [{ token }, savedTheme, savedVibe, savedBioLock, bioCaps, savedQueue] =
+          await Promise.all([
+            initApiClient(),
+            AsyncStorage.getItem(THEME_STORAGE_KEY),
+            AsyncStorage.getItem(VIBE_STORAGE_KEY),
+            AsyncStorage.getItem(BIOMETRIC_STORAGE_KEY),
+            getBiometricCapabilities(),
+            getOfflineQueue(),
+          ]);
         if (!active) return;
+        setPendingQueue(savedQueue);
         if (savedTheme === 'light' || savedTheme === 'dark') {
           setThemeState(savedTheme);
         }
@@ -163,6 +240,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           try {
             const settings = await apiFetch<UserSettingsDTO>('/api/settings');
             if (!active) return;
+            void writeCachedJson('settings', settings);
             setUser({ id: 'me', name: settings.name, email: settings.email });
             setShowPaise(settings.showPaise);
             if (!savedTheme && (settings.theme === 'light' || settings.theme === 'dark')) {
@@ -172,12 +250,31 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               setIsLocked(true);
             }
             void syncWidgetAuthToken(token);
+            if (savedQueue.length > 0) {
+              void syncOfflineQueue({ silent: true });
+            }
             void apiFetch<DashboardSummaryDTO>('/api/dashboard')
-              .then((summary) => syncDashboardToWidget(summary, settings.showPaise))
+              .then((summary) => {
+                void writeCachedJson('dashboard', summary);
+                return syncDashboardToWidget(summary, settings.showPaise);
+              })
               .catch(() => {});
-          } catch {
-            await setAuthToken(null);
-            if (active) setUser(null);
+          } catch (err) {
+            if (isLikelyNetworkError(err)) {
+              const cachedSettings = await readCachedJson<UserSettingsDTO>('settings');
+              if (!active) return;
+              if (cachedSettings) {
+                setUser({ id: 'me', name: cachedSettings.name, email: cachedSettings.email });
+                setShowPaise(cachedSettings.showPaise);
+                if (lockOn) setIsLocked(true);
+              } else {
+                setUser({ id: 'me', name: 'Kaasu Member', email: '' });
+                if (lockOn) setIsLocked(true);
+              }
+            } else {
+              await setAuthToken(null);
+              if (active) setUser(null);
+            }
           }
         }
       } finally {
@@ -189,7 +286,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  // Refresh ledger when returning from background (e.g. after logging an expense via iOS widget)
+  // Refresh ledger & flush offline queue when returning from background
   React.useEffect(() => {
     if (!user) return;
     let wasBackground = false;
@@ -198,11 +295,23 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         wasBackground = true;
       } else if (nextState === 'active' && wasBackground) {
         wasBackground = false;
+        void syncOfflineQueue({ silent: true });
         setRefreshCounter((c) => c + 1);
       }
     });
     return () => sub.remove();
-  }, [user]);
+  }, [user, syncOfflineQueue]);
+
+  // Periodically retry pending offline mutations while signed in
+  React.useEffect(() => {
+    if (!user || pendingQueue.length === 0) return;
+    const timer = setInterval(() => {
+      if (AppState.currentState === 'active') {
+        void syncOfflineQueue({ silent: true });
+      }
+    }, 30_000);
+    return () => clearInterval(timer);
+  }, [user, pendingQueue.length, syncOfflineQueue]);
 
   // Lock on background & obscure in iOS App Switcher when Face ID Lock is enabled
   React.useEffect(() => {
@@ -371,7 +480,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setActiveModal(null);
     setIsLocked(false);
     setIsAppObscured(false);
+    setPendingQueue([]);
     clearWidgetSnapshot();
+    void clearOfflineQueue();
+    void clearOfflineCaches();
   }, []);
 
   const updateUserName = React.useCallback((name: string) => {
@@ -410,6 +522,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         closeModal,
         toast,
         showToast,
+        pendingQueue,
+        isSyncingQueue,
+        enqueueOfflineAction,
+        syncOfflineQueue,
+        removePendingAction,
         signIn,
         signUp,
         signOut,

@@ -111,6 +111,8 @@ export interface ObligationDTO {
   direction: ObligationDirection;
   personId: string;
   personName?: string;
+  personPhone?: string;
+  personEmail?: string;
   accountId: string;
   accountName?: string;
   originalAmountPaise: number;
@@ -131,6 +133,8 @@ export interface RepaymentDTO {
   direction: ObligationDirection;
   personId: string;
   personName?: string;
+  personPhone?: string;
+  personEmail?: string;
   accountId: string;
   accountName?: string;
   amountPaise: number;

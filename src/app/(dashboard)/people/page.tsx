@@ -4,15 +4,17 @@ import { PageIntro } from '@/components/ui/page-intro';
 import { useRequestGate } from '@/lib/utils/use-request-gate';
 import * as React from 'react';
 import Link from 'next/link';
-import { ArrowRight, HandCoins, Search, UserPlus, Users } from 'lucide-react';
+import { ArrowRight, Bell, HandCoins, Search, UserPlus, Users } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { MoneyDisplay } from '@/components/ui/money-display';
 import { EmptyState, ErrorState, ListSkeleton } from '@/components/ui/states';
+import { PaymentReminderDialog } from '@/components/people/payment-reminder-dialog';
 import { useQuickActions } from '@/components/layout/quick-action-context';
 import { useKaasuVibe } from '@/lib/copy/use-kaasu-vibe';
 import { apiFetch, readCachedGet } from '@/lib/api/client';
-import type { PersonBalanceSummary } from '@/types/finance';
+import type { PaymentReminderTarget } from '@/lib/reminders/payment-reminder';
+import type { ObligationDTO, PersonBalanceSummary } from '@/types/finance';
 
 export default function PeoplePage() {
   const { openAction, refreshCounter } = useQuickActions();
@@ -23,6 +25,27 @@ export default function PeoplePage() {
   const [search, setSearch] = React.useState('');
   const [loading, setLoading] = React.useState(!initialPeople);
   const [error, setError] = React.useState<string | null>(null);
+  const [remindTarget, setRemindTarget] = React.useState<PaymentReminderTarget | null>(null);
+
+  const openPersonReminder = async (entry: PersonBalanceSummary) => {
+    const baseTarget: PaymentReminderTarget = {
+      personName: entry.person.name,
+      phone: entry.person.phone,
+      email: entry.person.email,
+      totalRemainingPaise: entry.outstandingReceivablesPaise,
+    };
+    setRemindTarget(baseTarget);
+    try {
+      const records = await apiFetch<ObligationDTO[]>(
+        `/api/lending?personId=${encodeURIComponent(entry.person.id)}`,
+      );
+      setRemindTarget((prev) =>
+        prev && prev.personName === entry.person.name ? { ...prev, obligations: records } : prev,
+      );
+    } catch {
+      // Base summary is already ready
+    }
+  };
 
   const beginloadPeople = useRequestGate();
   const loadPeople = React.useCallback(async () => {
@@ -135,9 +158,25 @@ export default function PeoplePage() {
                     className="mt-1 block text-base font-semibold"
                   />
                   {entry.activeLendingCount > 0 && (
-                    <p className="mt-0.5 text-xs text-foreground-muted">
-                      {entry.activeLendingCount} active
-                    </p>
+                    <div className="mt-1 flex items-center gap-2">
+                      <span className="text-xs text-foreground-muted">
+                        {entry.activeLendingCount} active
+                      </span>
+                      {entry.outstandingReceivablesPaise > 0 && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            void openPersonReminder(entry);
+                          }}
+                          className="inline-flex items-center gap-1 border border-border-strong bg-background px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-[0.08em] text-foreground hover:bg-foreground hover:text-background transition-colors"
+                        >
+                          <Bell className="h-2.5 w-2.5" />
+                          Remind
+                        </button>
+                      )}
+                    </div>
                   )}
                 </div>
                 <div className="min-w-0">
@@ -159,6 +198,8 @@ export default function PeoplePage() {
           ))}
         </div>
       )}
+
+      <PaymentReminderDialog target={remindTarget} onClose={() => setRemindTarget(null)} />
     </div>
   );
 }

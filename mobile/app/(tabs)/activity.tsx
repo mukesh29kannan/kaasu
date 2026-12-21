@@ -21,7 +21,9 @@ import {
   NeoPopButton,
 } from '@/components/CredUI';
 import { TransactionItem } from '@/components/TransactionItem';
+import { OfflineQueueBanner } from '@/components/OfflineQueueBanner';
 import { apiFetch, ApiError } from '@/lib/api';
+import { isLikelyNetworkError, readCachedJson, writeCachedJson } from '@/lib/offline-queue';
 import { formatDateIN, formatPaise } from '@/lib/paise';
 import { FONTS } from '@/theme/tokens';
 import type { PaginatedTransactions, TransactionDTO } from '@/types/finance';
@@ -39,11 +41,11 @@ const TYPE_FILTERS = [
 export default function ActivityScreen() {
   const { colors, copy, refreshCounter, triggerRefresh, openModal, showToast, showPaise } =
     useApp();
-  const params = useLocalSearchParams<{ accountId?: string }>();
+  const params = useLocalSearchParams<{ accountId?: string; search?: string }>();
   const router = useRouter();
   const [accountFilter, setAccountFilter] = React.useState<string>(params.accountId || '');
   const [typeFilter, setTypeFilter] = React.useState<string>('');
-  const [search, setSearch] = React.useState('');
+  const [search, setSearch] = React.useState(params.search || '');
   const [items, setItems] = React.useState<TransactionDTO[]>([]);
   const [page, setPage] = React.useState(1);
   const [totalPages, setTotalPages] = React.useState(1);
@@ -57,6 +59,12 @@ export default function ActivityScreen() {
       setAccountFilter(params.accountId || '');
     }
   }, [params.accountId]);
+
+  React.useEffect(() => {
+    if (params.search !== undefined) {
+      setSearch(params.search || '');
+    }
+  }, [params.search]);
 
   const fetchPage = React.useCallback(
     async (targetPage: number, mode: 'replace' | 'append' | 'refresh') => {
@@ -78,7 +86,20 @@ export default function ActivityScreen() {
         setPage(res.page);
         setTotalPages(res.totalPages);
         setTotal(res.total);
+        if (targetPage === 1 && !typeFilter && !accountFilter && !search.trim()) {
+          void writeCachedJson('transactions_page_1', res);
+        }
       } catch (err) {
+        if (isLikelyNetworkError(err) && targetPage === 1 && !typeFilter && !accountFilter && !search.trim()) {
+          const cached = await readCachedJson<PaginatedTransactions>('transactions_page_1');
+          if (cached) {
+            setItems(cached.items);
+            setPage(cached.page);
+            setTotalPages(cached.totalPages);
+            setTotal(cached.total);
+            return;
+          }
+        }
         showToast(err instanceof Error ? err.message : 'Could not load activity', 'danger');
       } finally {
         setLoading(false);
@@ -272,6 +293,7 @@ export default function ActivityScreen() {
           />
         }
       >
+        <OfflineQueueBanner />
         {loading ? (
           <View style={{ paddingVertical: 48, alignItems: 'center' }}>
             <ActivityIndicator size="small" color={colors.ink} />

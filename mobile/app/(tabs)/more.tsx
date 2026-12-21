@@ -11,6 +11,7 @@ import {
   Moon,
   Plus,
   ScanFace,
+  Search,
   Settings,
   SlidersHorizontal,
   Sparkles,
@@ -36,6 +37,12 @@ export default function MoreScreen() {
   const router = useRouter();
 
   const navItems = [
+    {
+      title: 'Global Search',
+      subtitle: 'Jump to transactions, people, loans, and categories',
+      icon: Search,
+      onPress: () => router.push('/search'),
+    },
     {
       title: 'Loans & EMIs',
       subtitle: 'Installment schedules, principal, overdue EMIs',

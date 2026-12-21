@@ -76,6 +76,7 @@ function RootNavigator({ fontsReady }: { fontsReady: boolean }) {
         <Stack.Screen name="loans/index" options={{ headerShown: false }} />
         <Stack.Screen name="loans/[id]" options={{ headerShown: false }} />
         <Stack.Screen name="insights" options={{ headerShown: false }} />
+        <Stack.Screen name="search" options={{ headerShown: false }} />
         <Stack.Screen name="settings" options={{ headerShown: false }} />
         <Stack.Screen name="new-transaction" options={{ headerShown: false, animation: 'none' }} />
       </Stack>

@@ -32,6 +32,13 @@
         "NSFaceIDUsageDescription": "Unlock your Kaasu financial vault with Face ID.",
         "ALTAppGroups": [
           "group.in.kaasu.native"
+        ],
+        "LSApplicationQueriesSchemes": [
+          "whatsapp",
+          "tg",
+          "instagram",
+          "mailto",
+          "sms"
         ]
       }
     },

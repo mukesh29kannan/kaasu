@@ -13,6 +13,11 @@ import { X } from 'lucide-react-native';
 import { useApp } from '@/context/AppContext';
 import { apiFetch, createIdempotencyKey } from '@/lib/api';
 import {
+  isLikelyNetworkError,
+  readCachedJson,
+  writeCachedJson,
+} from '@/lib/offline-queue';
+import {
   formatPaise,
   getCreditCardOutstandingPaise,
   paiseToRupeeString,
@@ -93,6 +98,7 @@ export function QuickActionModals() {
     closeModal,
     triggerRefresh,
     showToast,
+    enqueueOfflineAction,
     colors,
     copy,
     isLocked,
@@ -205,40 +211,69 @@ export function QuickActionModals() {
         const tasks: Array<Promise<void>> = [];
         if (needsAccounts) {
           tasks.push(
-            apiFetch<AccountDTO[]>('/api/accounts').then((list) => {
-              if (!alive) return;
-              setAccounts(list);
-              const def =
-                modalSelection.accountId ||
-                list.find((a) => a.isDefault)?.id ||
-                list[0]?.id ||
-                '';
-              setAccountId(def);
-              const cards = list.filter((a) => a.type === 'credit_card');
-              const pickedCard =
-                modalSelection.cardId || cards[0]?.id || '';
-              setSelectedCardId(pickedCard);
-              if (activeModal === 'card_bill') {
-                const liquid = list.filter((a) => a.type !== 'credit_card');
-                setAccountId(liquid.find((a) => a.isDefault)?.id || liquid[0]?.id || '');
-              }
-            }),
+            apiFetch<AccountDTO[]>('/api/accounts')
+              .then((list) => {
+                void writeCachedJson('accounts', list);
+                return list;
+              })
+              .catch(async (err) => {
+                const cached = await readCachedJson<AccountDTO[]>('accounts');
+                if (cached) return cached;
+                throw err;
+              })
+              .then((list) => {
+                if (!alive) return;
+                setAccounts(list);
+                const def =
+                  modalSelection.accountId ||
+                  list.find((a) => a.isDefault)?.id ||
+                  list[0]?.id ||
+                  '';
+                setAccountId(def);
+                const cards = list.filter((a) => a.type === 'credit_card');
+                const pickedCard = modalSelection.cardId || cards[0]?.id || '';
+                setSelectedCardId(pickedCard);
+                if (activeModal === 'card_bill') {
+                  const liquid = list.filter((a) => a.type !== 'credit_card');
+                  setAccountId(liquid.find((a) => a.isDefault)?.id || liquid[0]?.id || '');
+                }
+              }),
           );
         }
         if (needsCategories) {
           tasks.push(
-            apiFetch<CategoryDTO[]>('/api/categories').then((list) => {
-              if (alive) setCategories(list);
-            }),
+            apiFetch<CategoryDTO[]>('/api/categories')
+              .then((list) => {
+                void writeCachedJson('categories', list);
+                return list;
+              })
+              .catch(async (err) => {
+                const cached = await readCachedJson<CategoryDTO[]>('categories');
+                if (cached) return cached;
+                throw err;
+              })
+              .then((list) => {
+                if (alive) setCategories(list);
+              }),
           );
         }
         if (needsPeople) {
           tasks.push(
-            apiFetch<PersonBalanceSummary[]>('/api/people').then((list) => {
-              if (!alive) return;
-              setPeople(list);
-              setSelectedPersonId(modalSelection.personId || list[0]?.person.id || '');
-            }),
+            apiFetch<PersonBalanceSummary[]>('/api/people')
+              .then((list) => {
+                void writeCachedJson('people', list);
+                return list;
+              })
+              .catch(async (err) => {
+                const cached = await readCachedJson<PersonBalanceSummary[]>('people');
+                if (cached) return cached;
+                throw err;
+              })
+              .then((list) => {
+                if (!alive) return;
+                setPeople(list);
+                setSelectedPersonId(modalSelection.personId || list[0]?.person.id || '');
+              }),
           );
         }
         if (needsObligations) {
@@ -278,21 +313,23 @@ export function QuickActionModals() {
       showToast('Enter amount, description, and account', 'danger');
       return;
     }
+    const idempotencyKey = createIdempotencyKey();
+    const body = JSON.stringify({
+      type: txTab,
+      amountRupees: amount.trim(),
+      date: date.trim() || toISODateIST(),
+      accountId,
+      toAccountId: txTab === 'transfer' ? toAccountId || null : null,
+      categoryId: txTab === 'expense' || txTab === 'income' ? categoryId || null : null,
+      description: desc.trim(),
+      notes: notes.trim(),
+    });
     setSubmitting(true);
     try {
       await apiFetch('/api/transactions', {
         method: 'POST',
-        idempotencyKey: createIdempotencyKey(),
-        body: JSON.stringify({
-          type: txTab,
-          amountRupees: amount.trim(),
-          date: date.trim() || toISODateIST(),
-          accountId,
-          toAccountId: txTab === 'transfer' ? toAccountId || null : null,
-          categoryId: txTab === 'expense' || txTab === 'income' ? categoryId || null : null,
-          description: desc.trim(),
-          notes: notes.trim(),
-        }),
+        idempotencyKey,
+        body,
       });
       showToast(
         txTab === 'expense'
@@ -306,6 +343,19 @@ export function QuickActionModals() {
       triggerRefresh();
       closeModal();
     } catch (err) {
+      if (isLikelyNetworkError(err)) {
+        const tag = txTab.charAt(0).toUpperCase() + txTab.slice(1);
+        await enqueueOfflineAction({
+          path: '/api/transactions',
+          method: 'POST',
+          body,
+          idempotencyKey,
+          label: `${tag} · ₹${amount.trim()} · ${desc.trim()}`,
+        });
+        showToast('Saved offline — will sync automatically');
+        closeModal();
+        return;
+      }
       showToast(err instanceof Error ? err.message : 'Failed to save transaction', 'danger');
     } finally {
       setSubmitting(false);
@@ -356,25 +406,39 @@ export function QuickActionModals() {
       showToast('Select card, bank account, and amount', 'danger');
       return;
     }
+    const idempotencyKey = createIdempotencyKey();
+    const body = JSON.stringify({
+      type: 'transfer',
+      amountRupees: amount.trim(),
+      date: date.trim() || toISODateIST(),
+      accountId,
+      toAccountId: card.id,
+      description: `Card bill payment — ${card.name}`,
+      notes: notes.trim(),
+    });
     setSubmitting(true);
     try {
       await apiFetch('/api/transactions', {
         method: 'POST',
-        idempotencyKey: createIdempotencyKey(),
-        body: JSON.stringify({
-          type: 'transfer',
-          amountRupees: amount.trim(),
-          date: date.trim() || toISODateIST(),
-          accountId,
-          toAccountId: card.id,
-          description: `Card bill payment — ${card.name}`,
-          notes: notes.trim(),
-        }),
+        idempotencyKey,
+        body,
       });
       showToast(copy.toasts.cardBillPaid);
       triggerRefresh();
       closeModal();
     } catch (err) {
+      if (isLikelyNetworkError(err)) {
+        await enqueueOfflineAction({
+          path: '/api/transactions',
+          method: 'POST',
+          body,
+          idempotencyKey,
+          label: `Card Bill · ₹${amount.trim()} · ${card.name}`,
+        });
+        showToast('Saved offline — will sync automatically');
+        closeModal();
+        return;
+      }
       showToast(err instanceof Error ? err.message : 'Bill payment failed', 'danger');
     } finally {
       setSubmitting(false);
@@ -412,24 +476,40 @@ export function QuickActionModals() {
       showToast('Select person, account, and amount', 'danger');
       return;
     }
+    const idempotencyKey = createIdempotencyKey();
+    const path = direction === 'lent' ? '/api/lending' : '/api/borrowing';
+    const body = JSON.stringify({
+      personId: selectedPersonId,
+      accountId,
+      amountRupees: amount.trim(),
+      date: date.trim() || toISODateIST(),
+      expectedRepaymentDate: expectedDue.trim() || null,
+      notes: notes.trim(),
+    });
+    const personLabel = people.find((p) => p.person.id === selectedPersonId)?.person.name ?? 'Person';
     setSubmitting(true);
     try {
-      await apiFetch(direction === 'lent' ? '/api/lending' : '/api/borrowing', {
+      await apiFetch(path, {
         method: 'POST',
-        idempotencyKey: createIdempotencyKey(),
-        body: JSON.stringify({
-          personId: selectedPersonId,
-          accountId,
-          amountRupees: amount.trim(),
-          date: date.trim() || toISODateIST(),
-          expectedRepaymentDate: expectedDue.trim() || null,
-          notes: notes.trim(),
-        }),
+        idempotencyKey,
+        body,
       });
       showToast(direction === 'lent' ? copy.toasts.lendSaved : copy.toasts.borrowSaved);
       triggerRefresh();
       closeModal();
     } catch (err) {
+      if (isLikelyNetworkError(err)) {
+        await enqueueOfflineAction({
+          path,
+          method: 'POST',
+          body,
+          idempotencyKey,
+          label: `${direction === 'lent' ? 'Lent' : 'Borrowed'} · ₹${amount.trim()} · ${personLabel}`,
+        });
+        showToast('Saved offline — will sync automatically');
+        closeModal();
+        return;
+      }
       showToast(err instanceof Error ? err.message : 'Failed to record obligation', 'danger');
     } finally {
       setSubmitting(false);
@@ -442,23 +522,37 @@ export function QuickActionModals() {
       showToast('Select obligation, account, and amount', 'danger');
       return;
     }
+    const idempotencyKey = createIdempotencyKey();
+    const body = JSON.stringify({
+      obligationId: ob.id,
+      accountId,
+      amountRupees: amount.trim(),
+      date: date.trim() || toISODateIST(),
+      notes: notes.trim(),
+    });
     setSubmitting(true);
     try {
       await apiFetch('/api/repayments', {
         method: 'POST',
-        idempotencyKey: createIdempotencyKey(),
-        body: JSON.stringify({
-          obligationId: ob.id,
-          accountId,
-          amountRupees: amount.trim(),
-          date: date.trim() || toISODateIST(),
-          notes: notes.trim(),
-        }),
+        idempotencyKey,
+        body,
       });
       showToast(ob.direction === 'lent' ? copy.toasts.repayReceived : copy.toasts.repayPaid);
       triggerRefresh();
       closeModal();
     } catch (err) {
+      if (isLikelyNetworkError(err)) {
+        await enqueueOfflineAction({
+          path: '/api/repayments',
+          method: 'POST',
+          body,
+          idempotencyKey,
+          label: `Repayment · ₹${amount.trim()} · ${ob.personName ?? 'Person'}`,
+        });
+        showToast('Saved offline — will sync automatically');
+        closeModal();
+        return;
+      }
       showToast(err instanceof Error ? err.message : 'Repayment failed', 'danger');
     } finally {
       setSubmitting(false);
