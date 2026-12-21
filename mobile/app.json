@@ -36,11 +36,17 @@
       }
     },
     "android": {
-      "package": "in.kaasu.native",
+      "package": "in.kaasu.app",
+      "backgroundColor": "#0A0A0A",
       "adaptiveIcon": {
         "foregroundImage": "./assets/icon.png",
         "backgroundColor": "#0A0A0A"
-      }
+      },
+      "permissions": [
+        "android.permission.USE_BIOMETRIC",
+        "android.permission.USE_FINGERPRINT",
+        "android.permission.INTERNET"
+      ]
     },
     "plugins": [
       "expo-router",
@@ -54,6 +60,7 @@
         }
       ],
       "./plugins/withFmtFix",
+      "./plugins/withAndroidWidgets",
       [
         "expo-splash-screen",
         {

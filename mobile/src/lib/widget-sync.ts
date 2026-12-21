@@ -1,4 +1,4 @@
-import { Platform } from 'react-native';
+import { NativeModules, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Application from 'expo-application';
 import Constants from 'expo-constants';
@@ -27,9 +27,23 @@ interface ProvisionedInfo {
   teamPrefix: string | null;
 }
 
+interface AndroidWidgetBridgeModule {
+  setSnapshot(json: string): void;
+  setQuickConfig(json: string): void;
+  setAuthToken(token: string | null): void;
+  reloadAllWidgets(): void;
+}
+
+function getAndroidWidgetBridge(): AndroidWidgetBridgeModule | null {
+  if (Platform.OS !== 'android') return null;
+  const mod = (NativeModules as { KaasuWidgetBridge?: AndroidWidgetBridgeModule })
+    .KaasuWidgetBridge;
+  return mod ?? null;
+}
+
 let cachedProvisioned: ProvisionedInfo | null = null;
 let lastSyncInfo: {
-  channel: 'app-group+keychain' | 'keychain' | 'app-group' | 'none';
+  channel: 'app-group+keychain' | 'keychain' | 'app-group' | 'android-widget' | 'none';
   updatedAt: string | null;
 } = {
   channel: 'none',
@@ -298,6 +312,14 @@ async function deleteSharedKeychainValue(key: string): Promise<void> {
 }
 
 function reloadAllWidgets(): void {
+  if (Platform.OS === 'android') {
+    try {
+      getAndroidWidgetBridge()?.reloadAllWidgets();
+    } catch {
+      // Non-blocking
+    }
+    return;
+  }
   if (Platform.OS !== 'ios') return;
   for (const kind of WIDGET_KINDS) {
     try {
@@ -314,6 +336,14 @@ function reloadAllWidgets(): void {
 }
 
 export async function syncWidgetAuthToken(token: string | null): Promise<void> {
+  if (Platform.OS === 'android') {
+    try {
+      getAndroidWidgetBridge()?.setAuthToken(token);
+    } catch {
+      // Non-blocking
+    }
+    return;
+  }
   if (Platform.OS !== 'ios') return;
   if (token) {
     await writeSharedValue(WIDGET_AUTH_TOKEN_KEY, token, { keychainOnly: true });
@@ -323,8 +353,26 @@ export async function syncWidgetAuthToken(token: string | null): Promise<void> {
 }
 
 async function writeSnapshotToWidget(payload: WidgetSnapshotPayload): Promise<void> {
-  if (Platform.OS !== 'ios') return;
   const serialized = JSON.stringify(payload);
+  if (Platform.OS === 'android') {
+    const bridge = getAndroidWidgetBridge();
+    let ok = false;
+    try {
+      if (bridge) {
+        bridge.setSnapshot(serialized);
+        ok = true;
+      }
+    } catch {
+      // Non-blocking
+    }
+    lastSyncInfo = {
+      channel: ok ? 'android-widget' : 'none',
+      updatedAt: payload.updatedAt,
+    };
+    return;
+  }
+
+  if (Platform.OS !== 'ios') return;
   const { wroteAppGroup, wroteKeychain } = await writeSharedValue(WIDGET_SNAPSHOT_KEY, serialized);
 
   lastSyncInfo = {
@@ -343,8 +391,17 @@ async function writeSnapshotToWidget(payload: WidgetSnapshotPayload): Promise<vo
 }
 
 async function writeQuickConfigToWidget(config: WidgetQuickConfigPayload): Promise<void> {
+  const serialized = JSON.stringify(config);
+  if (Platform.OS === 'android') {
+    try {
+      getAndroidWidgetBridge()?.setQuickConfig(serialized);
+    } catch {
+      // Non-blocking
+    }
+    return;
+  }
   if (Platform.OS !== 'ios') return;
-  await writeSharedValue(WIDGET_QUICK_CONFIG_KEY, JSON.stringify(config));
+  await writeSharedValue(WIDGET_QUICK_CONFIG_KEY, serialized);
   reloadAllWidgets();
 }
 
@@ -386,7 +443,7 @@ export async function syncDashboardToWidget(
   summary: DashboardSummaryDTO,
   showPaise: boolean,
 ): Promise<void> {
-  if (Platform.OS !== 'ios') return;
+  if (Platform.OS !== 'ios' && Platform.OS !== 'android') return;
   const [hidden, categories] = await Promise.all([
     getHideWidgetBalances(),
     loadQuickExpenseCategories(),

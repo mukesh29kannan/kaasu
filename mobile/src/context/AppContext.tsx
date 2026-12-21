@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { AppState, type AppStateStatus } from 'react-native';
+import { AppState, Platform, type AppStateStatus } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Haptics from 'expo-haptics';
 import {
@@ -242,7 +242,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
       if (enabled) {
         if (!caps.available) {
-          showToast(`${caps.label} is not set up on this iPhone`, 'danger');
+          showToast(
+            `${caps.label} is not set up on this ${Platform.OS === 'ios' ? 'iPhone' : 'device'}`,
+            'danger',
+          );
           return false;
         }
         promptingBiometricRef.current = true;

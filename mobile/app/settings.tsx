@@ -2,6 +2,7 @@ import * as React from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Platform,
   Pressable,
   ScrollView,
   Switch,
@@ -292,9 +293,9 @@ export default function SettingsScreen() {
             />
           </CredCard>
 
-          {/* Biometric Lock & iOS Widgets */}
+          {/* Biometric Lock & Home Widgets */}
           <CredCard accentCorners style={{ padding: 16, gap: 14 }}>
-            <Kicker>SECURITY & iOS WIDGETS</Kicker>
+            <Kicker>SECURITY & HOME WIDGETS</Kicker>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
               <View style={{ flex: 1, paddingRight: 12 }}>
                 <Text style={{ fontFamily: FONTS.sansSemiBold, fontSize: 14, color: colors.ink }}>
@@ -303,7 +304,7 @@ export default function SettingsScreen() {
                 <Text style={{ fontFamily: FONTS.sansRegular, fontSize: 12, color: colors.inkMuted }}>
                   {biometricAvailable
                     ? `Require ${biometricLabel} when reopening Kaasu and shield balances in App Switcher.`
-                    : `Set up ${biometricLabel} in iOS Settings to enable biometric lock.`}
+                    : `Set up ${biometricLabel} in ${Platform.OS === 'ios' ? 'iOS' : 'Android'} Settings to enable biometric lock.`}
                 </Text>
               </View>
               <Switch

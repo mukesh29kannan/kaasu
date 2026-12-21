@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Lock, ScanFace } from 'lucide-react-native';
 import { useApp } from '@/context/AppContext';
@@ -123,7 +123,8 @@ export function VaultLockOverlay() {
                   textAlign: 'center',
                 }}
               >
-                Authenticate with {biometricLabel} or your iPhone passcode to access Kaasu.
+                Authenticate with {biometricLabel} or your{' '}
+                {Platform.OS === 'ios' ? 'iPhone passcode' : 'device screen lock'} to access Kaasu.
               </Text>
             </View>
 
