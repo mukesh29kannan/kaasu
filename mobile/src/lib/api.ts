@@ -5,7 +5,7 @@ import Constants from 'expo-constants';
 const TOKEN_KEY = 'kaasu_auth_token';
 const API_URL_KEY = 'kaasu_api_base_url';
 const DEFAULT_API_URL =
-  (Constants.expoConfig?.extra?.apiBaseUrl as string | undefined) || 'https://kaasu.vercel.app';
+  (Constants.expoConfig?.extra?.apiBaseUrl as string | undefined) || 'https://kaasu-one-beta.vercel.app';
 
 let cachedToken: string | null = null;
 let cachedApiUrl: string = DEFAULT_API_URL;

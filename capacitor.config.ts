@@ -1,6 +1,6 @@
 import type { CapacitorConfig } from '@capacitor/cli';
 
-const serverUrl = (process.env.CAPACITOR_SERVER_URL || 'https://kaasu.vercel.app').replace(
+const serverUrl = (process.env.CAPACITOR_SERVER_URL || 'https://kaasu-one-beta.vercel.app').replace(
   /\/+$/,
   '',
 );

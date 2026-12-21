@@ -6,7 +6,7 @@ on:
       api_base_url:
         description: 'Kaasu Backend API URL'
         required: false
-        default: 'https://kaasu.vercel.app'
+        default: 'https://kaasu-one-beta.vercel.app'
       build_format:
         description: 'Output format'
         required: false
@@ -41,7 +41,7 @@ jobs:
       - name: Configure API Base URL
         working-directory: mobile
         env:
-          API_BASE_URL: ${{ github.event.inputs.api_base_url || 'https://kaasu.vercel.app' }}
+          API_BASE_URL: ${{ github.event.inputs.api_base_url || 'https://kaasu-one-beta.vercel.app' }}
         run: |
           node -e "
             const fs = require('fs');

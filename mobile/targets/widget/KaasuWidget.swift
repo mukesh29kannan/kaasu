@@ -75,7 +75,7 @@ struct KaasuQuickConfig: Codable {
     let updatedAtEpochMs: Double?
 
     static let placeholder = KaasuQuickConfig(
-        apiBaseUrl: "https://kaasu.vercel.app",
+        apiBaseUrl: "https://kaasu-one-beta.vercel.app",
         defaultAccountId: "placeholder",
         defaultAccountName: "Primary Bank",
         categories: [
@@ -88,7 +88,7 @@ struct KaasuQuickConfig: Codable {
     )
 
     static let empty = KaasuQuickConfig(
-        apiBaseUrl: "https://kaasu.vercel.app",
+        apiBaseUrl: "https://kaasu-one-beta.vercel.app",
         defaultAccountId: "",
         defaultAccountName: "",
         categories: [],

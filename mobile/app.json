@@ -75,7 +75,7 @@
       "typedRoutes": true
     },
     "extra": {
-      "apiBaseUrl": "https://kaasu.vercel.app"
+      "apiBaseUrl": "https://kaasu-one-beta.vercel.app"
     }
   }
 }

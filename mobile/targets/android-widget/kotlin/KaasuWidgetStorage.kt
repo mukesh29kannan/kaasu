@@ -92,7 +92,7 @@ data class KaasuQuickConfig(
 ) {
     companion object {
         val EMPTY = KaasuQuickConfig(
-            apiBaseUrl = "https://kaasu.vercel.app",
+            apiBaseUrl = "https://kaasu-one-beta.vercel.app",
             defaultAccountId = "",
             defaultAccountName = "",
             categories = emptyList(),
@@ -117,7 +117,7 @@ data class KaasuQuickConfig(
                     }
                 }
                 KaasuQuickConfig(
-                    apiBaseUrl = obj.optString("apiBaseUrl", "https://kaasu.vercel.app"),
+                    apiBaseUrl = obj.optString("apiBaseUrl", "https://kaasu-one-beta.vercel.app"),
                     defaultAccountId = obj.optString("defaultAccountId", ""),
                     defaultAccountName = obj.optString("defaultAccountName", ""),
                     categories = cats,

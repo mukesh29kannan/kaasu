@@ -213,7 +213,7 @@ export default function LoginScreen() {
               <View style={{ width: '100%' }}>
                 <CredInput
                   label="Kaasu API Server URL"
-                  placeholder="https://kaasu.vercel.app"
+                  placeholder="https://kaasu-one-beta.vercel.app"
                   value={serverUrl}
                   onChangeText={setServerUrl}
                   autoCapitalize="none"
