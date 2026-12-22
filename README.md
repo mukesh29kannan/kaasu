@@ -119,6 +119,19 @@ npm run start             # Start production server
 
 ---
 
+The native app has its own lockfile and test dependencies. From the repository root:
+
+```bash
+cd mobile
+npm ci
+npm run typecheck
+npm test
+```
+
+After installing mobile dependencies, `npm run test:mobile` at the repository root runs the same suite.
+
+---
+
 ## Production Build & Deployment Checklist
 
 1. **Build Verification**:

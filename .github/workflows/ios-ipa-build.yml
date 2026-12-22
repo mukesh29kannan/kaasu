@@ -57,6 +57,10 @@ jobs:
         working-directory: mobile
         run: npm run typecheck
 
+      - name: Run React Native unit tests
+        working-directory: mobile
+        run: npm test
+
       - name: Generate native iOS Xcode project (Expo Prebuild)
         working-directory: mobile
         run: npx expo prebuild --platform ios --clean --no-install
