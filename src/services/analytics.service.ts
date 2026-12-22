@@ -106,6 +106,21 @@ export interface AnalyticsDTO {
       deltaPercent: number | null;
     } | null;
   };
+  weeklyReview?: {
+    startDate: string;
+    endDate: string;
+    incomePaise: number;
+    expensePaise: number;
+    entryCount: number;
+  };
+  cashCommitments?: {
+    cashPaise: number;
+    cardStatementsPaise: number;
+    installmentsPaise: number;
+    personalRepaymentsPaise: number;
+    cardsToVerify: number;
+    afterRecordedPaise: number;
+  };
   cashflowForecast: {
     monthLabel: string;
     daysElapsed: number;
@@ -409,9 +424,14 @@ export async function getAnalyticsReport(
 
   const serializedAccounts = accountDocs.map((a) => serializeAccount(a));
   const currentLiquidBalancePaise = calculateTotalCashBalance(serializedAccounts);
-  const cardBillDuePaise = serializedAccounts
-    .filter((a) => !a.isArchived && a.type === 'credit_card' && a.currentBalancePaise < 0)
-    .reduce((sum, a) => addPaise(sum, Math.abs(a.currentBalancePaise)), 0);
+  const endDate = toISODateIST(currMonthBounds.end, DEFAULT_TIMEZONE);
+  const cards = serializedAccounts.filter((a) => !a.isArchived && a.type === 'credit_card');
+  const cardBillDuePaise = cards
+    .filter((a) => a.statement && a.statement.dueDate <= endDate)
+    .reduce((sum, a) => addPaise(sum, a.statement!.remainingPaise), 0);
+  const cardsToVerify = cards.filter(
+    (a) => !a.statement || a.statement.balanceAtRecordingPaise !== a.currentBalancePaise,
+  ).length;
 
   const seenEmiIds = new Set<string>();
   let upcomingEmisThisMonthPaise = 0;
@@ -423,6 +443,55 @@ export async function getAnalyticsReport(
     }
   }
 
+  const personalRepaymentsPaise = obligations
+    .filter(
+      (o) =>
+        o.direction === 'borrowed' &&
+        o.remainingAmountPaise > 0 &&
+        o.expectedRepaymentDate &&
+        toISODateIST(o.expectedRepaymentDate, DEFAULT_TIMEZONE) <= endDate,
+    )
+    .reduce((sum, o) => addPaise(sum, o.remainingAmountPaise), 0);
+  const cashCommitments = {
+    cashPaise: currentLiquidBalancePaise,
+    cardStatementsPaise: cardBillDuePaise,
+    installmentsPaise: upcomingEmisThisMonthPaise,
+    personalRepaymentsPaise,
+    cardsToVerify,
+    afterRecordedPaise:
+      currentLiquidBalancePaise -
+      cardBillDuePaise -
+      upcomingEmisThisMonthPaise -
+      personalRepaymentsPaise,
+  };
+  const weekEnd = toISODateIST(now, DEFAULT_TIMEZONE);
+  const weekStart = new Date(Date.parse(weekEnd + 'T00:00:00Z') - 6 * 86400000)
+    .toISOString()
+    .slice(0, 10);
+  const weekEntries = allTxDocs.filter((tx) => {
+    const day = toISODateIST(tx.date, DEFAULT_TIMEZONE);
+    return day >= weekStart && day <= weekEnd && !tx.reversesTransactionId;
+  });
+  const weeklyReview = {
+    startDate: weekStart,
+    endDate: weekEnd,
+    incomePaise: weekEntries
+      .filter((tx) => tx.type === 'income')
+      .reduce((sum, tx) => addPaise(sum, tx.amountPaise), 0),
+    expensePaise: weekEntries.reduce(
+      (sum, tx) =>
+        addPaise(
+          sum,
+          tx.type === 'expense'
+            ? tx.amountPaise
+            : tx.type === 'emi_payment'
+              ? (tx.interestComponentPaise ?? 0)
+              : 0,
+        ),
+      0,
+    ),
+    entryCount: weekEntries.length,
+  };
   const averageDailySpendPaise = Math.round(currMonthExpensePaise / daysElapsed);
   const projectedRemainingSpendPaise = averageDailySpendPaise * daysRemaining;
   const projectedMonthExpensePaise = addPaise(currMonthExpensePaise, projectedRemainingSpendPaise);
@@ -488,6 +557,8 @@ export async function getAnalyticsReport(
       previousNetPaise: prevMonthIncomePaise - prevMonthExpensePaise,
       topCategorySpike,
     },
+    weeklyReview,
+    cashCommitments,
     cashflowForecast: {
       monthLabel: currMonthMeta.label,
       daysElapsed,

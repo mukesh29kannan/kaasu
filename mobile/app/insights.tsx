@@ -1,22 +1,10 @@
 import * as React from 'react';
-import {
-  ActivityIndicator,
-  Pressable,
-  RefreshControl,
-  ScrollView,
-  Text,
-  View,
-} from 'react-native';
+import { ActivityIndicator, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ArrowLeft } from 'lucide-react-native';
 import { useApp } from '@/context/AppContext';
-import {
-  CredCard,
-  EditorialHeading,
-  Kicker,
-  MoneyText,
-} from '@/components/CredUI';
+import { CredCard, EditorialHeading, Kicker, MoneyText } from '@/components/CredUI';
 import { apiFetch } from '@/lib/api';
 import { isLikelyNetworkError, readCachedJson, writeCachedJson } from '@/lib/offline-queue';
 import { formatPaise } from '@/lib/paise';
@@ -169,7 +157,7 @@ export default function InsightsScreen() {
             </View>
             <View style={{ flexDirection: 'row', gap: 8 }}>
               <CredCard style={{ flex: 1, padding: 14, gap: 5 }}>
-                <Kicker>NET SAVINGS</Kicker>
+                <Kicker>INCOME LESS EXPENSES</Kicker>
                 <MoneyText paise={data.totals.netSavingsPaise} showSign tone="auto" size={16} />
               </CredCard>
               <CredCard style={{ flex: 1, padding: 14, gap: 5 }}>
@@ -182,13 +170,24 @@ export default function InsightsScreen() {
           {/* Monthly Budget Meter */}
           {budgetPaise !== null && budgetPaise > 0 && budgetPct !== null && (
             <CredCard accentCorners style={{ padding: 16, gap: 10 }}>
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+              <View
+                style={{
+                  flexDirection: 'row',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                }}
+              >
                 <Kicker>MONTHLY BUDGET TRACKER</Kicker>
                 <Text
                   style={{
                     fontFamily: FONTS.monoBold,
                     fontSize: 12,
-                    color: budgetPct > 100 ? colors.danger : budgetPct > 80 ? colors.warning : colors.income,
+                    color:
+                      budgetPct > 100
+                        ? colors.danger
+                        : budgetPct > 80
+                          ? colors.warning
+                          : colors.income,
                   }}
                 >
                   {budgetPct}%
@@ -200,11 +199,21 @@ export default function InsightsScreen() {
                     height: '100%',
                     width: `${Math.min(100, budgetPct)}%`,
                     backgroundColor:
-                      budgetPct > 100 ? colors.danger : budgetPct > 80 ? colors.warning : colors.income,
+                      budgetPct > 100
+                        ? colors.danger
+                        : budgetPct > 80
+                          ? colors.warning
+                          : colors.income,
                   }}
                 />
               </View>
-              <Text style={{ fontFamily: FONTS.sansRegular, fontSize: 12.5, color: colors.inkSecondary }}>
+              <Text
+                style={{
+                  fontFamily: FONTS.sansRegular,
+                  fontSize: 12.5,
+                  color: colors.inkSecondary,
+                }}
+              >
                 {currentMonthSpent <= budgetPaise
                   ? `${formatPaise(budgetPaise - currentMonthSpent, { showDecimals: showPaise })} ${copy.insights.underBudgetSuffix}`
                   : `${copy.insights.overBudgetPrefix} ${formatPaise(currentMonthSpent - budgetPaise, { showDecimals: showPaise })}.`}
@@ -215,11 +224,25 @@ export default function InsightsScreen() {
           {/* Month-over-Month Pulse */}
           {data.monthOverMonth && (
             <CredCard accentCorners style={{ padding: 16, gap: 12 }}>
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+              <View
+                style={{
+                  flexDirection: 'row',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                }}
+              >
                 <View>
-                  <Kicker>MONTH-OVER-MONTH</Kicker>
-                  <Text style={{ fontFamily: FONTS.sansMedium, fontSize: 12, color: colors.inkSecondary, marginTop: 2 }}>
-                    {data.monthOverMonth.currentMonthLabel} vs {data.monthOverMonth.previousMonthLabel}
+                  <Kicker>RECORDED MONTHLY COMPARISON</Kicker>
+                  <Text
+                    style={{
+                      fontFamily: FONTS.sansMedium,
+                      fontSize: 12,
+                      color: colors.inkSecondary,
+                      marginTop: 2,
+                    }}
+                  >
+                    {data.monthOverMonth.currentMonthLabel} vs{' '}
+                    {data.monthOverMonth.previousMonthLabel}
                   </Text>
                 </View>
                 <Text
@@ -241,20 +264,50 @@ export default function InsightsScreen() {
               </View>
 
               <View style={{ flexDirection: 'row', gap: 8 }}>
-                <View style={{ flex: 1, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.bg, padding: 10, gap: 3 }}>
+                <View
+                  style={{
+                    flex: 1,
+                    borderWidth: 1,
+                    borderColor: colors.border,
+                    backgroundColor: colors.bg,
+                    padding: 10,
+                    gap: 3,
+                  }}
+                >
                   <Kicker>EXPENSES</Kicker>
                   <MoneyText paise={data.monthOverMonth.currentExpensePaise} size={13} />
-                  <Text style={{ fontFamily: FONTS.monoMedium, fontSize: 10, color: colors.inkMuted }}>
+                  <Text
+                    style={{ fontFamily: FONTS.monoMedium, fontSize: 10, color: colors.inkMuted }}
+                  >
                     {data.monthOverMonth.expenseDeltaPaise >= 0 ? '+' : '-'}
-                    {formatPaise(Math.abs(data.monthOverMonth.expenseDeltaPaise), { showDecimals: false })}
+                    {formatPaise(Math.abs(data.monthOverMonth.expenseDeltaPaise), {
+                      showDecimals: false,
+                    })}
                   </Text>
                 </View>
-                <View style={{ flex: 1, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.bg, padding: 10, gap: 3 }}>
+                <View
+                  style={{
+                    flex: 1,
+                    borderWidth: 1,
+                    borderColor: colors.border,
+                    backgroundColor: colors.bg,
+                    padding: 10,
+                    gap: 3,
+                  }}
+                >
                   <Kicker>INCOME</Kicker>
-                  <MoneyText paise={data.monthOverMonth.currentIncomePaise} tone="income" size={13} />
-                  <Text style={{ fontFamily: FONTS.monoMedium, fontSize: 10, color: colors.inkMuted }}>
+                  <MoneyText
+                    paise={data.monthOverMonth.currentIncomePaise}
+                    tone="income"
+                    size={13}
+                  />
+                  <Text
+                    style={{ fontFamily: FONTS.monoMedium, fontSize: 10, color: colors.inkMuted }}
+                  >
                     {data.monthOverMonth.incomeDeltaPaise >= 0 ? '+' : '-'}
-                    {formatPaise(Math.abs(data.monthOverMonth.incomeDeltaPaise), { showDecimals: false })}
+                    {formatPaise(Math.abs(data.monthOverMonth.incomeDeltaPaise), {
+                      showDecimals: false,
+                    })}
                   </Text>
                 </View>
               </View>
@@ -272,7 +325,14 @@ export default function InsightsScreen() {
                 >
                   <View style={{ flex: 1, paddingRight: 8 }}>
                     <Kicker>TOP CATEGORY SPIKE</Kicker>
-                    <Text style={{ fontFamily: FONTS.sansSemiBold, fontSize: 13, color: colors.ink, marginTop: 2 }}>
+                    <Text
+                      style={{
+                        fontFamily: FONTS.sansSemiBold,
+                        fontSize: 13,
+                        color: colors.ink,
+                        marginTop: 2,
+                      }}
+                    >
                       {data.monthOverMonth.topCategorySpike.categoryName}
                     </Text>
                   </View>
@@ -287,84 +347,77 @@ export default function InsightsScreen() {
             </CredCard>
           )}
 
-          {/* Cashflow Forecast */}
-          {data.cashflowForecast && (
-            <CredCard style={{ padding: 16, gap: 12 }}>
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                <View>
-                  <Kicker>CASHFLOW FORECAST · {data.cashflowForecast.monthLabel.toUpperCase()}</Kicker>
-                  <Text style={{ fontFamily: FONTS.monoMedium, fontSize: 10.5, color: colors.inkMuted, marginTop: 2 }}>
-                    Day {data.cashflowForecast.daysElapsed}/{data.cashflowForecast.daysInMonth} · {data.cashflowForecast.daysRemaining}d left
-                  </Text>
-                </View>
-                <Text
-                  style={{
-                    fontFamily: FONTS.monoBold,
-                    fontSize: 10,
-                    color:
-                      data.cashflowForecast.projectedMonthEndBalancePaise < 0
-                        ? colors.expense
-                        : colors.income,
-                  }}
-                >
-                  {data.cashflowForecast.projectedMonthEndBalancePaise < 0 ? 'DEFICIT RISK' : 'ON TRACK'}
-                </Text>
-              </View>
-
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end' }}>
-                <View>
-                  <Kicker>PROJECTED MONTH-END</Kicker>
-                  <MoneyText
-                    paise={data.cashflowForecast.projectedMonthEndBalancePaise}
-                    tone={data.cashflowForecast.projectedMonthEndBalancePaise < 0 ? 'expense' : 'income'}
-                    serif
-                    size={24}
-                  />
-                </View>
-                <View style={{ alignItems: 'flex-end' }}>
-                  <Kicker>AVG DAILY BURN</Kicker>
-                  <MoneyText paise={data.cashflowForecast.averageDailySpendPaise} size={13} />
-                </View>
-              </View>
-
-              <View style={{ height: 5, backgroundColor: colors.bgSecondary }}>
+          {data.cashCommitments && (
+            <CredCard style={{ padding: 16, gap: 10 }}>
+              <Kicker>CASH AFTER RECORDED COMMITMENTS</Kicker>
+              <Text style={{ color: colors.inkSecondary, fontSize: 12 }}>
+                Through this month, including past-due dates
+              </Text>
+              <MoneyText paise={data.cashCommitments.afterRecordedPaise} size={24} />
+              {(
+                [
+                  ['Recorded cash', data.cashCommitments.cashPaise],
+                  ['Card statements', data.cashCommitments.cardStatementsPaise],
+                  ['Installments', data.cashCommitments.installmentsPaise],
+                  ['Dated personal repayments', data.cashCommitments.personalRepaymentsPaise],
+                ] as const
+              ).map(([label, paise]) => (
                 <View
-                  style={{
-                    height: '100%',
-                    width: `${Math.min(100, Math.round((data.cashflowForecast.daysElapsed / Math.max(1, data.cashflowForecast.daysInMonth)) * 100))}%`,
-                    backgroundColor: colors.ink,
-                  }}
-                />
-              </View>
-
-              <View style={{ flexDirection: 'row', gap: 6 }}>
-                <View style={{ flex: 1, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.bg, padding: 8, gap: 2 }}>
-                  <Kicker>EST. REST</Kicker>
-                  <MoneyText paise={data.cashflowForecast.projectedRemainingSpendPaise} size={12} />
+                  key={label}
+                  style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}
+                >
+                  <Text style={{ color: colors.inkSecondary, flex: 1 }}>{label}</Text>
+                  <MoneyText paise={paise} />
                 </View>
-                <View style={{ flex: 1, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.bg, padding: 8, gap: 2 }}>
-                  <Kicker>EMIs DUE</Kicker>
-                  <MoneyText
-                    paise={data.cashflowForecast.upcomingEmisThisMonthPaise}
-                    tone={data.cashflowForecast.upcomingEmisThisMonthPaise > 0 ? 'warning' : 'muted'}
-                    size={12}
-                  />
-                </View>
-                <View style={{ flex: 1, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.bg, padding: 8, gap: 2 }}>
-                  <Kicker>CARD DUE</Kicker>
-                  <MoneyText
-                    paise={data.cashflowForecast.cardBillDuePaise}
-                    tone={data.cashflowForecast.cardBillDuePaise > 0 ? 'warning' : 'muted'}
-                    size={12}
-                  />
-                </View>
-              </View>
+              ))}
+              {data.cashCommitments.cardsToVerify > 0 && (
+                <Text style={{ color: colors.warning }}>
+                  {data.cashCommitments.cardsToVerify} card statement(s) missing or changed. Verify
+                  before making plans.
+                </Text>
+              )}
+              <Text style={{ color: colors.inkSecondary, fontSize: 12 }}>
+                Not a prediction or spendable amount. Future income, spending, unrecorded bills and
+                undated debts are not included.
+              </Text>
+              <Pressable accessibilityRole="button" onPress={() => router.push('/commitments')}>
+                <Text style={{ color: colors.ink, textDecorationLine: 'underline' }}>
+                  Review commitments
+                </Text>
+              </Pressable>
             </CredCard>
           )}
-
+          {data.weeklyReview && (
+            <CredCard style={{ padding: 16, gap: 10 }}>
+              <Kicker>LAST 7 DAYS</Kicker>
+              <Text style={{ color: colors.inkSecondary, fontSize: 12 }}>
+                {data.weeklyReview.startDate} – {data.weeklyReview.endDate}
+              </Text>
+              <View style={{ flexDirection: 'row', gap: 12 }}>
+                <View style={{ flex: 1 }}>
+                  <Kicker>INCOME</Kicker>
+                  <MoneyText paise={data.weeklyReview.incomePaise} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Kicker>EXPENSES</Kicker>
+                  <MoneyText paise={data.weeklyReview.expensePaise} />
+                </View>
+              </View>
+              <Text style={{ color: colors.inkSecondary, fontSize: 12 }}>
+                {data.weeklyReview.entryCount} ledger entries. Review any missing or incorrect
+                entries.
+              </Text>
+            </CredCard>
+          )}
           {/* Native Monthly Income vs Expense Bar Chart */}
           <CredCard style={{ padding: 16, gap: 14 }}>
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+            <View
+              style={{
+                flexDirection: 'row',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+              }}
+            >
               <Kicker>MONTHLY CASHFLOW ({months}M)</Kicker>
               <View style={{ flexDirection: 'row', gap: 10 }}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
@@ -388,7 +441,13 @@ export default function InsightsScreen() {
                       <Text style={{ fontFamily: FONTS.monoBold, fontSize: 11, color: colors.ink }}>
                         {m.label}
                       </Text>
-                      <Text style={{ fontFamily: FONTS.monoMedium, fontSize: 10.5, color: colors.inkSecondary }}>
+                      <Text
+                        style={{
+                          fontFamily: FONTS.monoMedium,
+                          fontSize: 10.5,
+                          color: colors.inkSecondary,
+                        }}
+                      >
                         +{formatPaise(m.incomePaise, { showDecimals: false })} / -
                         {formatPaise(m.expensePaise, { showDecimals: false })}
                       </Text>
@@ -423,14 +482,24 @@ export default function InsightsScreen() {
           <CredCard style={{ padding: 16, gap: 12 }}>
             <Kicker>EXPENSE BREAKDOWN BY CATEGORY</Kicker>
             {data.expenseByCategory.length === 0 ? (
-              <Text style={{ fontFamily: FONTS.sansRegular, fontSize: 13, color: colors.inkSecondary }}>
+              <Text
+                style={{ fontFamily: FONTS.sansRegular, fontSize: 13, color: colors.inkSecondary }}
+              >
                 No categorized expenses recorded in this period.
               </Text>
             ) : (
               data.expenseByCategory.map((cat) => (
                 <View key={cat.categoryId} style={{ gap: 5 }}>
-                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <Text style={{ fontFamily: FONTS.sansMedium, fontSize: 13.5, color: colors.ink }}>
+                  <View
+                    style={{
+                      flexDirection: 'row',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                    }}
+                  >
+                    <Text
+                      style={{ fontFamily: FONTS.sansMedium, fontSize: 13.5, color: colors.ink }}
+                    >
                       {cat.categoryName}
                     </Text>
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>

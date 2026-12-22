@@ -30,7 +30,20 @@ export function AccountEditor({
     event.preventDefault();
     if (!account || saving) return;
     const data = new FormData(event.currentTarget);
-    const payload = Object.fromEntries(data);
+    const payload: Record<string, unknown> = Object.fromEntries(data);
+    const statementDate = String(data.get('statementDate') || '');
+    const dueDate = String(data.get('statementDueDate') || '');
+    const remainingRupees = String(data.get('statementRemaining') || '');
+    delete payload.statementDate;
+    delete payload.statementDueDate;
+    delete payload.statementRemaining;
+    if (statementDate || dueDate || remainingRupees) {
+      if (!statementDate || !dueDate || !remainingRupees) {
+        toast.error('Enter all three statement details.');
+        return;
+      }
+      payload.statement = { statementDate, dueDate, remainingRupees };
+    }
     setSaving(true);
     try {
       await apiFetch(`/api/accounts/${account.id}`, {
@@ -154,6 +167,32 @@ export function AccountEditor({
                   />
                 </div>
               </div>
+            )}
+            {accountType === 'credit_card' && (
+              <fieldset className="space-y-3 border-t border-divider pt-4">
+                <legend className="font-semibold text-sm">Record verified statement</legend>
+                <p className="text-xs text-foreground-secondary">
+                  Optional. Enter the remaining amount and exact dates from your card issuer. Leave
+                  blank to keep the previous record. This does not change your ledger balance.
+                </p>
+                <div>
+                  <FieldLabel htmlFor="statement-date">Statement date</FieldLabel>
+                  <Input id="statement-date" name="statementDate" type="date" />
+                </div>
+                <div>
+                  <FieldLabel htmlFor="statement-due">Actual due date</FieldLabel>
+                  <Input id="statement-due" name="statementDueDate" type="date" />
+                </div>
+                <div>
+                  <FieldLabel htmlFor="statement-rem">Remaining statement amount (INR)</FieldLabel>
+                  <Input
+                    id="statement-rem"
+                    name="statementRemaining"
+                    inputMode="decimal"
+                    placeholder="0.00"
+                  />
+                </div>
+              </fieldset>
             )}
             <div className="flex justify-end gap-2">
               <Button type="button" variant="secondary" onClick={onClose}>

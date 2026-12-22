@@ -1,3 +1,5 @@
+import { previewStatement, importStatement } from '@/services/statement-import.service';
+import { getPortfolio, savePortfolio } from '@/services/portfolio.service';
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
 import mongoose from 'mongoose';
 import { MongoMemoryReplSet } from 'mongodb-memory-server';
@@ -82,6 +84,75 @@ describe('KAASU End-to-End Financial Scenarios (MongoDB Replica Set ACID)', () =
     }
   });
 
+  it('reviews statement duplicates, atomically records a batch, and prevents durable reimports', async () => {
+    const { userId, accountId } = await seedTestUser('statement@example.com', 100000);
+    const other = await seedTestUser('statement-other@example.com');
+    const row = {
+      row: 2,
+      date: '2026-01-01',
+      type: 'expense' as const,
+      amountRupees: '125.50',
+      description: 'Groceries',
+      occurrence: 1,
+    };
+    const input = { accountId, rows: [row] };
+    expect(await previewStatement(userId, input)).toEqual([
+      { row: 2, alreadyImported: false, possibleDuplicate: false },
+    ]);
+    await expect(importStatement(other.userId, input)).rejects.toThrow(/account/);
+    const saved = await withIdempotency(
+      userId,
+      'POST:/api/statement-import',
+      'test-import',
+      input,
+      async () => ({ status: 201, data: await importStatement(userId, input) }),
+    );
+    expect(saved.data).toEqual({ imported: 1, skipped: 0 });
+    expect((await AccountModel.findById(accountId))!.currentBalancePaise).toBe(87450);
+    expect(await importStatement(userId, input)).toEqual({ imported: 0, skipped: 1 });
+    const similar = { accountId, rows: [{ ...row, description: 'Different shop' }] };
+    expect(await previewStatement(userId, similar)).toEqual([
+      { row: 2, alreadyImported: false, possibleDuplicate: true },
+    ]);
+    await expect(importStatement(userId, similar)).rejects.toThrow(/duplicate/);
+    await expect(
+      importStatement(userId, {
+        ...similar,
+        rows: [{ ...similar.rows[0]!, allowPossibleDuplicate: true }],
+      }),
+    ).resolves.toEqual({ imported: 1, skipped: 0 });
+    expect((await AccountModel.findById(accountId))!.currentBalancePaise).toBe(74900);
+  });
+
+  it('keeps portfolio snapshots separate from balances, exports them, and rejects stale edits', async () => {
+    const { userId, accountId } = await seedTestUser('wealth@example.com', 12345);
+    const other = await seedTestUser('wealth-other@example.com');
+    const h = {
+      name: 'Example fund',
+      kind: 'mutual_fund' as const,
+      source: 'Folio A',
+      identifier: 'ABC',
+      units: '10.123',
+      costRupees: '100.00',
+      valueRupees: '125.00',
+      asOf: '2026-01-01',
+    };
+    expect(await getPortfolio(userId)).toEqual({ revision: 0, holdings: [] });
+    const saved = await savePortfolio(userId, { revision: 0, holdings: [h] });
+    expect(saved).toMatchObject({ revision: 1, holdings: [h] });
+    expect(await getPortfolio(other.userId)).toEqual({ revision: 0, holdings: [] });
+    await expect(savePortfolio(userId, { revision: 0, holdings: [] })).rejects.toThrow(/changed/);
+    expect((await AccountModel.findById(accountId))!.currentBalancePaise).toBe(12345);
+    const exported = await exportUserDataJson(userId);
+    expect(exported.portfolio).toMatchObject({ revision: 1, holdings: [h] });
+    await expect(savePortfolio(userId, { revision: 1, holdings: [h, h] })).rejects.toThrow(
+      /distinct/,
+    );
+    expect(await savePortfolio(userId, { revision: 1, holdings: [] })).toMatchObject({
+      revision: 2,
+      holdings: [],
+    });
+  });
   it('rejects an archived default account and rolls back the update', async () => {
     const { userId, accountId } = await seedTestUser('archive@kaasu.test');
     await createAccount(userId, { name: 'Spare', type: 'cash', openingBalanceRupees: '0' });
@@ -716,5 +787,55 @@ describe('KAASU End-to-End Financial Scenarios (MongoDB Replica Set ACID)', () =
     dash = await getDashboardSummary(userId, new Date('2026-12-17T10:00:00Z'));
     expect(dash.totalAvailableBalancePaise).toBe(80_000_00);
     expect(dash.accounts.find((a) => a.id === card.id)?.currentBalancePaise).toBe(-7_500_00);
+  });
+  it('reports verified card statements separately and builds a recorded 7-day review without treating investments as cash', async () => {
+    const { userId, accountId } = await seedTestUser('weekly-review@example.test');
+    await createAccount(userId, {
+      name: 'Investments',
+      type: 'investment',
+      openingBalanceRupees: '100000',
+    });
+    const card = await createAccount(userId, {
+      name: 'Statement card',
+      type: 'credit_card',
+      openingBalanceRupees: '-5000',
+    });
+    await updateAccount(userId, card.id, {
+      statement: { statementDate: '2026-12-10', dueDate: '2026-12-28', remainingRupees: '1000' },
+    });
+    await createAccount(userId, {
+      name: 'Unverified card',
+      type: 'credit_card',
+      openingBalanceRupees: '-10000',
+    });
+    await createStandaloneTransaction(userId, {
+      type: 'expense',
+      accountId,
+      amountRupees: '100',
+      description: 'Groceries',
+      date: '2026-12-17',
+    });
+    const report = await getAnalyticsReport(
+      userId,
+      { months: 3 },
+      new Date('2026-12-22T12:00:00Z'),
+    );
+    expect(report.weeklyReview).toMatchObject({
+      startDate: '2026-12-16',
+      endDate: '2026-12-22',
+      incomePaise: 0,
+      expensePaise: 10000,
+      entryCount: 1,
+    });
+    expect(report.cashCommitments).toMatchObject({
+      cashPaise: 4990000,
+      cardStatementsPaise: 100000,
+      cardsToVerify: 1,
+      afterRecordedPaise: 4890000,
+    });
+    expect(
+      (await getDashboardSummary(userId)).accounts.find((a) => a.id === card.id)
+        ?.currentBalancePaise,
+    ).toBe(-500000);
   });
 });

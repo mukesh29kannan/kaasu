@@ -136,6 +136,9 @@ describe('payment reminder utilities', () => {
       },
     ];
 
+    const future = obs.map((ob) => ({ ...ob, expectedRepaymentDate: '2027-01-01T12:00:00.000Z' }));
+    expect(computeDueTenDayReminders(future, {}, nowMs)).toHaveLength(0);
+
     const firstPass = computeDueTenDayReminders(obs, {}, nowMs);
     expect(firstPass).toHaveLength(1);
     expect(firstPass[0]?.personId).toBe('p-old');

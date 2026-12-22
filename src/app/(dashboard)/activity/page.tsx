@@ -248,6 +248,7 @@ function ActivityContent() {
             <Plus className="h-3.5 w-3.5" />
             New Entry
           </Button>
+          <Button size="sm" variant="secondary" onClick={() => router.push('/statement-import')}>Import CSV</Button>
           <Button size="sm" variant="secondary" onClick={() => setSmsOpen(true)}>
             <MessageSquareText className="h-3.5 w-3.5" />
             Parse SMS

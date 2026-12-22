@@ -68,13 +68,17 @@ export function calculateCreditCardSummary(accounts: readonly AccountDTO[]) {
   const cards = accounts.filter((a) => !a.isArchived && a.type === 'credit_card');
   let totalOutstandingPaise = 0;
   let totalCreditLimitPaise = 0;
-  let hasAnyLimit = false;
+  let totalAvailableLimitPaise = 0;
+  let allLimitsKnown = cards.length > 0;
 
   for (const card of cards) {
     totalOutstandingPaise += getCreditCardOutstandingPaise(card.currentBalancePaise);
     if (typeof card.creditLimitPaise === 'number' && card.creditLimitPaise > 0) {
-      hasAnyLimit = true;
       totalCreditLimitPaise += card.creditLimitPaise;
+      totalAvailableLimitPaise +=
+        getCreditCardAvailableLimitPaise(card.creditLimitPaise, card.currentBalancePaise) ?? 0;
+    } else {
+      allLimitsKnown = false;
     }
   }
 
@@ -82,11 +86,9 @@ export function calculateCreditCardSummary(accounts: readonly AccountDTO[]) {
     activeCardCount: cards.length,
     totalOutstandingPaise,
     totalCreditLimitPaise,
-    totalAvailableLimitPaise: hasAnyLimit
-      ? Math.max(0, totalCreditLimitPaise - totalOutstandingPaise)
-      : null,
+    totalAvailableLimitPaise: allLimitsKnown ? totalAvailableLimitPaise : null,
     utilizationPercent:
-      hasAnyLimit && totalCreditLimitPaise > 0
+      allLimitsKnown && totalCreditLimitPaise > 0
         ? Math.round((totalOutstandingPaise / totalCreditLimitPaise) * 100)
         : null,
   };
@@ -111,7 +113,20 @@ export function toISODateIST(date: Date = new Date()): string {
   return `${y}-${m}-${d}`;
 }
 
-const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const MONTHS_SHORT = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
 
 export function formatDateIN(input: string | Date): string {
   const d = typeof input === 'string' ? new Date(input) : input;

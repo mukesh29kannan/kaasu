@@ -1,12 +1,5 @@
 import * as React from 'react';
-import {
-  ActivityIndicator,
-  Pressable,
-  RefreshControl,
-  ScrollView,
-  Text,
-  View,
-} from 'react-native';
+import { ActivityIndicator, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { CreditCard, Plus } from 'lucide-react-native';
@@ -20,6 +13,7 @@ import {
   MoneyText,
   NeoPopButton,
 } from '@/components/CredUI';
+import { StatementEditor } from '@/components/StatementEditor';
 import { TransactionItem } from '@/components/TransactionItem';
 import { apiFetch } from '@/lib/api';
 import {
@@ -70,7 +64,8 @@ export default function CardsScreen() {
 
   const visibleTxs = React.useMemo(() => {
     return cardTxs.filter((tx) => {
-      const isBillPayment = tx.type === 'transfer' && tx.toAccountId && cardIdSet.has(tx.toAccountId);
+      const isBillPayment =
+        tx.type === 'transfer' && tx.toAccountId && cardIdSet.has(tx.toAccountId);
       if (txFilter === 'bills') return Boolean(isBillPayment);
       if (txFilter === 'spends') return !isBillPayment && cardIdSet.has(tx.accountId);
       return true;
@@ -134,7 +129,7 @@ export default function CardsScreen() {
               <View style={{ gap: 8 }}>
                 <View style={{ flexDirection: 'row', gap: 8 }}>
                   <CredCard style={{ flex: 1, padding: 14, gap: 6 }}>
-                    <Kicker>TOTAL BILL DUE</Kicker>
+                    <Kicker>CARD OUTSTANDING</Kicker>
                     <MoneyText
                       paise={summary.totalOutstandingPaise}
                       tone={summary.totalOutstandingPaise > 0 ? 'warning' : 'income'}
@@ -142,11 +137,13 @@ export default function CardsScreen() {
                     />
                   </CredCard>
                   <CredCard style={{ flex: 1, padding: 14, gap: 6 }}>
-                    <Kicker>TOTAL LIMIT</Kicker>
+                    <Kicker>KNOWN LIMITS</Kicker>
                     {summary.totalCreditLimitPaise > 0 ? (
                       <MoneyText paise={summary.totalCreditLimitPaise} size={18} />
                     ) : (
-                      <Text style={{ fontFamily: FONTS.monoBold, fontSize: 14, color: colors.inkMuted }}>
+                      <Text
+                        style={{ fontFamily: FONTS.monoBold, fontSize: 14, color: colors.inkMuted }}
+                      >
                         Not set
                       </Text>
                     )}
@@ -158,7 +155,9 @@ export default function CardsScreen() {
                     {summary.totalAvailableLimitPaise !== null ? (
                       <MoneyText paise={summary.totalAvailableLimitPaise} tone="income" size={16} />
                     ) : (
-                      <Text style={{ fontFamily: FONTS.monoBold, fontSize: 13, color: colors.inkMuted }}>
+                      <Text
+                        style={{ fontFamily: FONTS.monoBold, fontSize: 13, color: colors.inkMuted }}
+                      >
                         —
                       </Text>
                     )}
@@ -209,7 +208,14 @@ export default function CardsScreen() {
 
                   return (
                     <CredCard key={card.id} accentCorners style={{ padding: 18, gap: 14 }}>
-                      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
+                      <View
+                        style={{
+                          flexDirection: 'row',
+                          justifyContent: 'space-between',
+                          alignItems: 'flex-start',
+                          gap: 10,
+                        }}
+                      >
                         <View style={{ flex: 1, gap: 3 }}>
                           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                             <CreditCard size={14} color={colors.inkSecondary} />
@@ -226,19 +232,25 @@ export default function CardsScreen() {
                           <CredBadge
                             label={
                               nextDue.daysUntilDue === 0
-                                ? 'DUE TODAY'
-                                : `DUE ${nextDue.label} · ${nextDue.daysUntilDue}D`
+                                ? 'USUAL DATE TODAY'
+                                : `USUAL ${nextDue.label} · ${nextDue.daysUntilDue}D`
                             }
-                            tone={nextDue.daysUntilDue <= 3 ? 'danger' : 'warning'}
+                            tone="muted"
                           />
                         ) : (
-                          <CredBadge label="BILL DUE" tone="warning" />
+                          <CredBadge label="OUTSTANDING" tone="warning" />
                         )}
                       </View>
 
-                      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end' }}>
+                      <View
+                        style={{
+                          flexDirection: 'row',
+                          justifyContent: 'space-between',
+                          alignItems: 'flex-end',
+                        }}
+                      >
                         <View style={{ gap: 3 }}>
-                          <Kicker>CURRENT BILL DUE</Kicker>
+                          <Kicker>CURRENT OUTSTANDING</Kicker>
                           <MoneyText
                             paise={duePaise}
                             serif
@@ -254,10 +266,17 @@ export default function CardsScreen() {
                         )}
                       </View>
 
+                      <StatementEditor card={card} />
                       {/* Utilization Bar */}
                       {utilPct !== null && (
                         <View style={{ gap: 6 }}>
-                          <View style={{ height: 5, backgroundColor: colors.bgSecondary, overflow: 'hidden' }}>
+                          <View
+                            style={{
+                              height: 5,
+                              backgroundColor: colors.bgSecondary,
+                              overflow: 'hidden',
+                            }}
+                          >
                             <View
                               style={{
                                 height: '100%',
@@ -267,14 +286,22 @@ export default function CardsScreen() {
                             />
                           </View>
                           <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-                            <Text style={{ fontFamily: FONTS.sansRegular, fontSize: 11.5, color: colors.inkSecondary }}>
+                            <Text
+                              style={{
+                                fontFamily: FONTS.sansRegular,
+                                fontSize: 11.5,
+                                color: colors.inkSecondary,
+                              }}
+                            >
                               {utilPct >= 70
                                 ? copy.cards.utilHigh
                                 : utilPct >= 30
                                   ? copy.cards.utilModerate
                                   : copy.cards.utilHealthy}
                             </Text>
-                            <Text style={{ fontFamily: FONTS.monoBold, fontSize: 11, color: utilColor }}>
+                            <Text
+                              style={{ fontFamily: FONTS.monoBold, fontSize: 11, color: utilColor }}
+                            >
                               {utilPct}% USED
                             </Text>
                           </View>
@@ -284,7 +311,7 @@ export default function CardsScreen() {
                       {/* Actions */}
                       <View style={{ flexDirection: 'row', gap: 8, paddingTop: 4 }}>
                         <NeoPopButton
-                          title="Pay Bill"
+                          title="Record payment"
                           size="sm"
                           onPress={() => openModal('card_bill', { cardId: card.id })}
                           style={{ flex: 1 }}
@@ -298,7 +325,10 @@ export default function CardsScreen() {
                         />
                         <Pressable
                           onPress={() =>
-                            router.push({ pathname: '/(tabs)/activity', params: { accountId: card.id } })
+                            router.push({
+                              pathname: '/(tabs)/activity',
+                              params: { accountId: card.id },
+                            })
                           }
                           style={{
                             height: 38,
@@ -319,7 +349,13 @@ export default function CardsScreen() {
 
               {/* Inline Card Ledger */}
               <View style={{ gap: 10 }}>
-                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                  }}
+                >
                   <Kicker>CARD ACTIVITY & BILL PAYMENTS</Kicker>
                   <View style={{ flexDirection: 'row', gap: 6 }}>
                     {(
@@ -359,7 +395,13 @@ export default function CardsScreen() {
 
                 {visibleTxs.length === 0 ? (
                   <CredCard style={{ padding: 20, alignItems: 'center' }}>
-                    <Text style={{ fontFamily: FONTS.sansRegular, fontSize: 13, color: colors.inkSecondary }}>
+                    <Text
+                      style={{
+                        fontFamily: FONTS.sansRegular,
+                        fontSize: 13,
+                        color: colors.inkSecondary,
+                      }}
+                    >
                       No card transactions in this filter yet.
                     </Text>
                   </CredCard>
@@ -373,10 +415,7 @@ export default function CardsScreen() {
                           borderTopColor: colors.divider,
                         }}
                       >
-                        <TransactionItem
-                          tx={tx}
-                          onPress={() => router.push('/(tabs)/activity')}
-                        />
+                        <TransactionItem tx={tx} onPress={() => router.push('/(tabs)/activity')} />
                       </View>
                     ))}
                   </CredCard>

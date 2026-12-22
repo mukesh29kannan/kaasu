@@ -8,6 +8,7 @@ export interface IPerson extends Document {
   email?: string;
   description?: string;
   notes?: string;
+  lastRemindedAt?: number;
   isArchived: boolean;
   createdAt: Date;
   updatedAt: Date;
@@ -49,6 +50,7 @@ const PersonSchema = new Schema<IPerson>(
       trim: true,
       maxlength: 1000,
     },
+    lastRemindedAt: { type: Number, default: 0 },
     isArchived: {
       type: Boolean,
       default: false,

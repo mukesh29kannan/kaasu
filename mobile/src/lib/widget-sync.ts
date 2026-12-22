@@ -7,7 +7,6 @@ import * as SecureStore from 'expo-secure-store';
 import { ExtensionStorage } from '@bacons/apple-targets';
 import { apiFetch, getApiBaseUrl, getAuthToken } from '@/lib/api';
 import { calculateCreditCardSummary, formatPaise, getIstNow } from '@/lib/paise';
-import { getVaultTier } from '@/lib/tanglish';
 import type { CategoryDTO, DashboardSummaryDTO } from '@/types/finance';
 
 const WIDGET_SNAPSHOT_KEY = 'kaasu_widget_snapshot';
@@ -18,8 +17,7 @@ const WIDGET_PRIVACY_KEY = 'kaasu_widget_hide_balances';
 const WIDGET_KINDS = ['KaasuVaultWidget', 'KaasuQuickExpenseWidget'] as const;
 const DEFAULT_APP_GROUP = 'group.in.kaasu.native';
 
-const BASE64_ALPHABET =
-  'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+const BASE64_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 
 interface ProvisionedInfo {
   appGroups: string[];
@@ -162,7 +160,8 @@ function extractProvisioningInfo(rawText: string): ProvisionedInfo {
   const teamIds = extractPlistStringArray(xml, 'TeamIdentifier');
   const appIdentifiers = extractPlistStringArray(xml, 'application-identifier');
 
-  const candidatePrefix = appIdPrefixes[0] || teamIds[0] || appIdentifiers[0]?.split('.')[0] || null;
+  const candidatePrefix =
+    appIdPrefixes[0] || teamIds[0] || appIdentifiers[0]?.split('.')[0] || null;
   if (candidatePrefix) {
     teamPrefix = candidatePrefix.replace(/\.+$/, '');
   }
@@ -442,9 +441,9 @@ export function getWidgetSyncStatus() {
 
 export async function getHideWidgetBalances(): Promise<boolean> {
   try {
-    return (await AsyncStorage.getItem(WIDGET_PRIVACY_KEY)) === '1';
+    return (await AsyncStorage.getItem(WIDGET_PRIVACY_KEY)) !== '0';
   } catch {
-    return false;
+    return true;
   }
 }
 
@@ -461,10 +460,13 @@ export async function syncDashboardToWidget(
   showPaise: boolean,
 ): Promise<void> {
   if (Platform.OS !== 'ios' && Platform.OS !== 'android') return;
+  const sessionToken = getAuthToken();
+  if (!sessionToken) return;
   const [hidden, categories] = await Promise.all([
     getHideWidgetBalances(),
     loadQuickExpenseCategories(),
   ]);
+  if (getAuthToken() !== sessionToken) return;
   const cardSummary = calculateCreditCardSummary(summary.accounts);
   const ist = getIstNow();
   const hh = String(ist.getHours()).padStart(2, '0');
@@ -472,7 +474,9 @@ export async function syncDashboardToWidget(
   const nowMs = Date.now();
 
   const activeAccounts = summary.accounts.filter((a) => !a.isArchived);
-  const liquidAccounts = activeAccounts.filter((a) => a.type !== 'credit_card');
+  const liquidAccounts = activeAccounts.filter(
+    (a) => a.type !== 'credit_card' && a.type !== 'investment',
+  );
   const defaultAccount =
     liquidAccounts.find((a) => a.isDefault) || liquidAccounts[0] || activeAccounts[0] || null;
 
@@ -505,14 +509,15 @@ export async function syncDashboardToWidget(
     updatedAtEpochMs: nowMs,
   });
 
+  if (getAuthToken() !== sessionToken) return;
   if (hidden) {
     await writeSnapshotToWidget({
       balanceText: '₹••••••',
       tier: 'PRIVACY MODE',
       incomeText: '₹••••',
       spentText: '₹••••',
-      cardDueText: cardSummary.totalOutstandingPaise > 0 ? 'BILL DUE' : 'ALL CLEAR',
-      hasCardDue: cardSummary.totalOutstandingPaise > 0,
+      cardDueText: 'PRIVATE',
+      hasCardDue: false,
       updatedAt: `SYNCED ${hh}:${mm}`,
       isSignedIn: true,
       updatedAtEpochMs: nowMs,
@@ -523,7 +528,7 @@ export async function syncDashboardToWidget(
   const fmt = (paise: number) => formatPaise(paise, { showDecimals: showPaise });
   await writeSnapshotToWidget({
     balanceText: fmt(summary.totalAvailableBalancePaise),
-    tier: getVaultTier(summary.totalAvailableBalancePaise),
+    tier: 'RECORDED CASH',
     incomeText: formatPaise(summary.currentMonthIncomePaise, { showDecimals: false }),
     spentText: formatPaise(summary.currentMonthExpensePaise, { showDecimals: false }),
     cardDueText:
@@ -540,6 +545,17 @@ export async function syncDashboardToWidget(
 export function clearWidgetSnapshot(): void {
   const nowMs = Date.now();
   cachedExpenseCategories = [];
+  if (Platform.OS === 'android') {
+    try {
+      const bridge = getAndroidSmsBridge();
+      bridge?.setEnabled(false);
+      bridge?.setAccounts('[]');
+      bridge?.clearPendingAlerts();
+      bridge?.syncLendingReminders?.('[]');
+    } catch {
+      /* Best-effort device cleanup. */
+    }
+  }
   void syncWidgetAuthToken(null);
   void writeQuickConfigToWidget({
     apiBaseUrl: getApiBaseUrl(),

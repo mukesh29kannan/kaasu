@@ -9,6 +9,7 @@ import {
   ArrowDownLeft,
   ArrowUpRight,
   BarChart3,
+  CalendarDays,
   ChevronLeft,
   ChevronRight,
   CreditCard,
@@ -35,7 +36,10 @@ import { apiFetch, invalidateApiCache } from '@/lib/api/client';
 const DESKTOP_NAV = [
   { href: '/home', label: 'Overview', icon: Home },
   { href: '/activity', label: 'Transactions', icon: Receipt },
+  { href: '/commitments', label: 'Commitments', icon: CalendarDays },
   { href: '/cards', label: 'Credit Cards', icon: CreditCard },
+  { href: '/wealth', label: 'Wealth', icon: BarChart3 },
+  { href: '/statement-import', label: 'Import statement', icon: Receipt },
   { href: '/people', label: 'People', icon: Users },
   { href: '/lending', label: 'Lending', icon: ArrowUpRight },
   { href: '/borrowing', label: 'Borrowing', icon: ArrowDownLeft },
@@ -47,7 +51,7 @@ const DESKTOP_NAV = [
 const MOBILE_NAV = [
   { href: '/home', label: 'Home', icon: Home },
   { href: '/activity', label: 'Activity', icon: Receipt },
-  { href: '/people', label: 'People', icon: Users },
+  { href: '/commitments', label: 'Due', icon: CalendarDays },
   { href: '/insights', label: 'Insights', icon: BarChart3 },
 ];
 

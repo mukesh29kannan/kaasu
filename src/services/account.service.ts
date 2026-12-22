@@ -22,6 +22,7 @@ export function serializeAccount(
     creditLimitPaise?: number | null;
     billingDay?: number | null;
     dueDay?: number | null;
+    statement?: IAccount['statement'];
     isDefault: boolean;
     isArchived: boolean;
     createdAt: Date;
@@ -39,6 +40,15 @@ export function serializeAccount(
     creditLimitPaise: d.creditLimitPaise ?? null,
     billingDay: d.billingDay ?? null,
     dueDay: d.dueDay ?? null,
+    statement: d.statement
+      ? {
+          statementDate: d.statement.statementDate,
+          dueDate: d.statement.dueDate,
+          remainingPaise: d.statement.remainingPaise,
+          recordedAt: d.statement.recordedAt.toISOString(),
+          balanceAtRecordingPaise: d.statement.balanceAtRecordingPaise,
+        }
+      : null,
     isDefault: d.isDefault,
     isArchived: d.isArchived,
     createdAt: d.createdAt.toISOString(),
@@ -174,6 +184,7 @@ export interface UpdateAccountInput {
   dueDay?: number | null;
   isDefault?: boolean;
   isArchived?: boolean;
+  statement?: { statementDate: string; dueDate: string; remainingRupees: string } | null;
 }
 
 export async function updateAccount(
@@ -246,10 +257,24 @@ export async function updateAccount(
       }
       if (input.billingDay !== undefined) existing.billingDay = input.billingDay;
       if (input.dueDay !== undefined) existing.dueDay = input.dueDay;
+      if (input.statement !== undefined) {
+        existing.statement = input.statement
+          ? {
+              statementDate: input.statement.statementDate,
+              dueDate: input.statement.dueDate,
+              remainingPaise: parseRupeesToPaise(input.statement.remainingRupees, {
+                allowZero: true,
+              }),
+              recordedAt: new Date(),
+              balanceAtRecordingPaise: existing.currentBalancePaise,
+            }
+          : null;
+      }
     } else if (input.type !== undefined) {
       existing.creditLimitPaise = null;
       existing.billingDay = null;
       existing.dueDay = null;
+      existing.statement = null;
     }
     if (input.isArchived !== undefined) existing.isArchived = input.isArchived;
 

@@ -50,12 +50,15 @@
         "foregroundImage": "./assets/icon.png",
         "backgroundColor": "#0A0A0A"
       },
+      "blockedPermissions": [
+        "android.permission.WRITE_CONTACTS",
+        "android.permission.READ_SMS",
+        "android.permission.RECEIVE_SMS"
+      ],
       "permissions": [
         "android.permission.USE_BIOMETRIC",
         "android.permission.USE_FINGERPRINT",
         "android.permission.INTERNET",
-        "android.permission.RECEIVE_SMS",
-        "android.permission.READ_SMS",
         "android.permission.POST_NOTIFICATIONS",
         "android.permission.READ_CONTACTS",
         "android.permission.RECEIVE_BOOT_COMPLETED"
@@ -94,7 +97,8 @@
       "typedRoutes": true
     },
     "extra": {
-      "apiBaseUrl": "https://kaasu-one-beta.vercel.app"
+      "apiBaseUrl": "https://kaasu-one-beta.vercel.app",
+      "smsAutoDetect": false
     }
   }
 }

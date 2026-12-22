@@ -1,3 +1,4 @@
+import { getPortfolio } from './portfolio.service';
 import { UserSettingsModel } from '@/models/UserSettings';
 import { LoanInstallmentModel } from '@/models/LoanInstallment';
 import mongoose from 'mongoose';
@@ -137,6 +138,7 @@ async function buildUserDataJson(userId: string) {
     loans: loans.loans,
     recentTransactions: txPage.items,
     transactions,
+    portfolio: await getPortfolio(userId),
     settings: await UserSettingsModel.findOne({ userId: new mongoose.Types.ObjectId(userId) })
       .select('-_id -__v -userId')
       .lean(),

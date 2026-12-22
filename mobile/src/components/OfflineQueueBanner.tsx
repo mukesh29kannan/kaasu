@@ -4,11 +4,18 @@ import { CloudOff, RefreshCw, X } from 'lucide-react-native';
 import { useApp } from '@/context/AppContext';
 import { CredCard, Kicker, NeoPopButton } from '@/components/CredUI';
 import { FONTS } from '@/theme/tokens';
+import { inspectLegacyOfflineData } from '@/lib/offline-queue';
 
 export function OfflineQueueBanner() {
   const { colors, pendingQueue, isSyncingQueue, syncOfflineQueue, removePendingAction } = useApp();
 
-  if (pendingQueue.length === 0) return null;
+  const [legacyPending, setLegacyPending] = React.useState(false);
+  React.useEffect(() => {
+    void inspectLegacyOfflineData()
+      .then(setLegacyPending)
+      .catch(() => {});
+  }, []);
+  if (!pendingQueue.length && !legacyPending) return null;
 
   return (
     <CredCard
@@ -18,6 +25,12 @@ export function OfflineQueueBanner() {
         gap: 10,
       }}
     >
+      {legacyPending && (
+        <Text style={{ color: colors.warning, fontSize: 12 }}>
+          Older offline entries are preserved on this device but not linked to an account. They will
+          not sync automatically. Verify existing records before re-entering them.
+        </Text>
+      )}
       <View
         style={{
           flexDirection: 'row',
@@ -29,9 +42,7 @@ export function OfflineQueueBanner() {
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
           <CloudOff size={16} color={colors.warning} />
           <View style={{ flex: 1 }}>
-            <Kicker color={colors.warning}>
-              OFFLINE QUEUE · {pendingQueue.length} PENDING
-            </Kicker>
+            <Kicker color={colors.warning}>OFFLINE QUEUE · {pendingQueue.length} PENDING</Kicker>
             <Text
               style={{
                 fontFamily: FONTS.sansRegular,
@@ -40,7 +51,7 @@ export function OfflineQueueBanner() {
                 marginTop: 2,
               }}
             >
-              Saved locally and will sync automatically when online.
+              Pending entries sync when online. Entries needing review do not retry automatically.
             </Text>
           </View>
         </View>
@@ -62,7 +73,7 @@ export function OfflineQueueBanner() {
           gap: 6,
         }}
       >
-        {pendingQueue.slice(0, 4).map((item) => (
+        {pendingQueue.map((item) => (
           <View
             key={item.id}
             style={{
@@ -73,7 +84,7 @@ export function OfflineQueueBanner() {
             }}
           >
             <Text
-              numberOfLines={1}
+              numberOfLines={3}
               style={{
                 flex: 1,
                 fontFamily: FONTS.monoMedium,
@@ -82,6 +93,7 @@ export function OfflineQueueBanner() {
               }}
             >
               • {item.label}
+              {item.needsReview ? ' — review required: ' + (item.lastError || 'Check ledger') : ''}
             </Text>
             <Pressable
               hitSlop={8}
@@ -105,9 +117,6 @@ export function OfflineQueueBanner() {
             </Pressable>
           </View>
         ))}
-        {pendingQueue.length > 4 && (
-          <Kicker>+{pendingQueue.length - 4} MORE QUEUED</Kicker>
-        )}
       </View>
     </CredCard>
   );

@@ -65,6 +65,7 @@ export default function ParseSmsDeepLinkScreen() {
         description: parsed.description,
         accountId: matched?.id,
         notes: parsed.notes,
+        importedSms: true,
       });
       router.replace('/(tabs)');
     })();

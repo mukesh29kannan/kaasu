@@ -12,10 +12,7 @@ import {
   PlusJakartaSans_600SemiBold,
   PlusJakartaSans_700Bold,
 } from '@expo-google-fonts/plus-jakarta-sans';
-import {
-  JetBrainsMono_500Medium,
-  JetBrainsMono_700Bold,
-} from '@expo-google-fonts/jetbrains-mono';
+import { JetBrainsMono_500Medium, JetBrainsMono_700Bold } from '@expo-google-fonts/jetbrains-mono';
 import { AppProvider, useApp } from '@/context/AppContext';
 import { ToastOverlay } from '@/components/CredUI';
 import { QuickActionModals } from '@/components/QuickActionModals';
@@ -75,6 +72,9 @@ function RootNavigator({ fontsReady }: { fontsReady: boolean }) {
         <Stack.Screen name="people/[id]" options={{ headerShown: false }} />
         <Stack.Screen name="loans/index" options={{ headerShown: false }} />
         <Stack.Screen name="loans/[id]" options={{ headerShown: false }} />
+        <Stack.Screen name="commitments" options={{ headerShown: false }} />
+        <Stack.Screen name="wealth" options={{ headerShown: false }} />
+        <Stack.Screen name="statement-import" options={{ headerShown: false }} />
         <Stack.Screen name="insights" options={{ headerShown: false }} />
         <Stack.Screen name="search" options={{ headerShown: false }} />
         <Stack.Screen name="sms-alerts" options={{ headerShown: false }} />

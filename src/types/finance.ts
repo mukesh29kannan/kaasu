@@ -40,6 +40,13 @@ export interface AccountDTO {
   creditLimitPaise?: number | null;
   billingDay?: number | null;
   dueDay?: number | null;
+  statement?: {
+    statementDate: string;
+    dueDate: string;
+    remainingPaise: number;
+    recordedAt: string;
+    balanceAtRecordingPaise: number;
+  } | null;
   isDefault: boolean;
   isArchived: boolean;
   createdAt: string;
@@ -197,6 +204,8 @@ export interface DashboardSummaryDTO {
   upcomingEmis: LoanInstallmentDTO[];
   overdueEmis: LoanInstallmentDTO[];
   overdueObligations: ObligationDTO[];
+  upcomingObligations?: ObligationDTO[];
+  generatedAt?: string;
   recentTransactions: TransactionDTO[];
   accounts: AccountDTO[];
   monthlySpendingByCategory: Array<{

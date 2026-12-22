@@ -7,30 +7,19 @@ import { MoneyDisplay } from '@/components/ui/money-display';
 import { CurrencyTicker } from '@/components/animata/ticker';
 import { SwipeButton } from '@/components/animata/swipe-button';
 import { useQuickActions } from '@/components/layout/quick-action-context';
-import { getVaultMoodLine } from '@/lib/copy/tanglish';
-import { useKaasuVibe } from '@/lib/copy/use-kaasu-vibe';
 import { balanceGrowth } from './growth';
 import type { DashboardSummaryDTO } from '@/types/finance';
 
-function vaultTierLabel(paise: number): string {
-  if (paise < 0) return 'TIER 00 · DEFICIT';
-  if (paise === 0) return 'TIER 01 · BASELINE';
-  if (paise < 500_000) return 'TIER 02 · BUILDING';
-  if (paise < 2_500_000) return 'TIER 03 · STEADY RESERVE';
-  if (paise < 10_000_000) return 'TIER 04 · HIGH LIQUIDITY';
-  return 'TIER 05 · BLACK RESERVE';
-}
-
 export function BalancePanel({ data }: { data: DashboardSummaryDTO }) {
   const { openAction } = useQuickActions();
-  const { vibe } = useKaasuVibe();
   const total = data.totalAvailableBalancePaise;
   const growth = balanceGrowth(total);
-  const tier = vaultTierLabel(total);
-  const moodLine = getVaultMoodLine(vibe, total);
+  const tier = 'Balance breakdown';
   const saved = data.currentMonthIncomePaise - data.currentMonthExpensePaise;
   const wide = Math.max(data.currentMonthIncomePaise, data.currentMonthExpensePaise) >= 10000000;
-  const liquidAccounts = data.accounts.filter((a) => a.type !== 'credit_card');
+  const liquidAccounts = data.accounts.filter(
+    (a) => !a.isArchived && a.type !== 'credit_card' && a.type !== 'investment',
+  );
   const visibleAccounts = liquidAccounts.slice(0, 3);
 
   return (
@@ -39,7 +28,7 @@ export function BalancePanel({ data }: { data: DashboardSummaryDTO }) {
         {/* Left: Editorial Balance Monolith */}
         <div className="grove-copy">
           <div className="vault-eyebrow-row">
-            <p className="vault-eyebrow">Available balance</p>
+            <p className="vault-eyebrow">Recorded cash balance</p>
             <span className="vault-rule" aria-hidden="true" />
             <span className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.16em] text-foreground-muted">
               {liquidAccounts.length} {liquidAccounts.length === 1 ? 'account' : 'accounts'}
@@ -59,8 +48,8 @@ export function BalancePanel({ data }: { data: DashboardSummaryDTO }) {
             <SheetDialogContent title="Kaasu Vault" subtitle={tier} systemTag="LIQUIDITY SUMMARY">
               <div className="space-y-4 text-sm leading-relaxed text-foreground-secondary">
                 <p>
-                  Available balance aggregates active liquid accounts in integer paise. Transfers
-                  between your own accounts keep liquidity unchanged.
+                  Recorded cash includes active bank, cash, UPI and wallet accounts. Credit cards
+                  and investments are excluded. This is based on your entries, not a live bank feed.
                 </p>
                 <p>
                   Borrowed funds increase cash on hand while remaining tracked independently under
@@ -86,7 +75,9 @@ export function BalancePanel({ data }: { data: DashboardSummaryDTO }) {
               </div>
             </SheetDialogContent>
           </Dialog>
-          <p className="mt-2.5 text-xs text-foreground-muted leading-snug max-w-sm">{moodLine}</p>
+          <p className="mt-2.5 text-xs text-foreground-muted leading-snug max-w-sm">
+            Based on your recorded transactions
+          </p>
         </div>
 
         {/* Right: CRED Option A Pure Vault Monolith Card */}
@@ -159,7 +150,7 @@ export function BalancePanel({ data }: { data: DashboardSummaryDTO }) {
           </dd>
         </div>
         <div>
-          <dt>{saved >= 0 ? <Plus size={12} /> : <Minus size={12} />} Net savings</dt>
+          <dt>{saved >= 0 ? <Plus size={12} /> : <Minus size={12} />} Income less expenses</dt>
           <dd>
             <MoneyDisplay tone="auto" paise={saved} showSign />
           </dd>

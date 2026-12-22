@@ -160,9 +160,9 @@ export async function listLoansWithOverview(
   }
 
   const overdueEmis = installments.filter((i) => i.status === 'overdue');
-  const upcomingEmis = installments
-    .filter((i) => i.status === 'due' || i.status === 'upcoming' || i.status === 'partially_paid')
-    .slice(0, 12);
+  const upcomingEmis = installments.filter(
+    (i) => i.status === 'due' || i.status === 'upcoming' || i.status === 'partially_paid',
+  );
   const paidCount = installments.filter((i) => i.status === 'paid').length;
 
   return {

@@ -138,7 +138,7 @@ function withWidgetManifest(config) {
       );
     });
 
-    mainApp.receiver.push({
+    if (config.extra?.smsAutoDetect === true) mainApp.receiver.push({
       $: {
         'android:name': smsReceiverName,
         'android:exported': 'true',

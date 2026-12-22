@@ -4,22 +4,14 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Haptics from 'expo-haptics';
 import {
   apiFetch,
+  getAuthScope,
   initApiClient,
   setAuthToken,
   setUnauthorizedHandler,
 } from '@/lib/api';
+import { authenticateWithBiometrics, getBiometricCapabilities } from '@/lib/biometrics';
+import { clearWidgetSnapshot, syncDashboardToWidget, syncWidgetAuthToken } from '@/lib/widget-sync';
 import {
-  authenticateWithBiometrics,
-  getBiometricCapabilities,
-} from '@/lib/biometrics';
-import {
-  clearWidgetSnapshot,
-  syncDashboardToWidget,
-  syncWidgetAuthToken,
-} from '@/lib/widget-sync';
-import {
-  clearOfflineCaches,
-  clearOfflineQueue,
   enqueueOfflineMutation,
   flushOfflineQueue,
   getOfflineQueue,
@@ -59,6 +51,7 @@ export interface ModalSelection {
   categoryId?: string;
   notes?: string;
   smsAlertId?: string;
+  importedSms?: boolean;
   editPerson?: {
     id: string;
     name: string;
@@ -168,32 +161,35 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setIsAppObscured(false);
       setPendingQueue([]);
       clearWidgetSnapshot();
-      void clearOfflineQueue();
-      void clearOfflineCaches();
     });
     return () => setUnauthorizedHandler(null);
   }, []);
 
   const syncOfflineQueue = React.useCallback(
     async (opts: { silent?: boolean } = {}) => {
+      const owner = getAuthScope();
       setIsSyncingQueue(true);
       try {
         const res = await flushOfflineQueue();
         const latest = await getOfflineQueue();
+        if (getAuthScope() !== owner) return;
         setPendingQueue(latest);
         if (res.syncedCount > 0) {
           setRefreshCounter((c) => c + 1);
           showToast(
             `Synced ${res.syncedCount} offline ${res.syncedCount === 1 ? 'entry' : 'entries'}`,
           );
-        } else if (res.droppedCount > 0) {
+        }
+        if (res.reviewCount > 0) {
           showToast(
-            `${res.droppedCount} invalid offline ${res.droppedCount === 1 ? 'entry was' : 'entries were'} discarded`,
+            `${res.reviewCount} offline ${res.reviewCount === 1 ? 'entry needs' : 'entries need'} review`,
             'danger',
           );
         } else if (!opts.silent && res.remainingCount > 0 && !res.unauthorized) {
           showToast('Still offline — will retry automatically', 'danger');
         }
+      } catch {
+        showToast('Unable to read or update local entries. Try again.', 'danger');
       } finally {
         setIsSyncingQueue(false);
       }
@@ -209,30 +205,32 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       idempotencyKey: string;
       label: string;
     }) => {
+      const owner = getAuthScope();
       const next = await enqueueOfflineMutation(input);
-      setPendingQueue(next);
+      if (getAuthScope() === owner) setPendingQueue(next);
     },
     [],
   );
 
   const removePendingAction = React.useCallback(async (id: string) => {
+    const owner = getAuthScope();
     const next = await removeOfflineMutation(id);
-    setPendingQueue(next);
+    if (getAuthScope() === owner) setPendingQueue(next);
   }, []);
 
   React.useEffect(() => {
     let active = true;
     (async () => {
       try {
-        const [{ token }, savedTheme, savedVibe, savedBioLock, bioCaps, savedQueue] =
-          await Promise.all([
-            initApiClient(),
-            AsyncStorage.getItem(THEME_STORAGE_KEY),
-            AsyncStorage.getItem(VIBE_STORAGE_KEY),
-            AsyncStorage.getItem(BIOMETRIC_STORAGE_KEY),
-            getBiometricCapabilities(),
-            getOfflineQueue(),
-          ]);
+        const [{ token }, savedTheme, savedVibe, savedBioLock, bioCaps] = await Promise.all([
+          initApiClient(),
+          AsyncStorage.getItem(THEME_STORAGE_KEY),
+          AsyncStorage.getItem(VIBE_STORAGE_KEY),
+          AsyncStorage.getItem(BIOMETRIC_STORAGE_KEY),
+          getBiometricCapabilities(),
+        ]);
+        if (!active) return;
+        const savedQueue = token ? await getOfflineQueue().catch(() => []) : [];
         if (!active) return;
         setPendingQueue(savedQueue);
         if (savedTheme === 'light' || savedTheme === 'dark') {
@@ -446,6 +444,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       body: JSON.stringify({ email: email.trim().toLowerCase(), password, rememberMe: true }),
     });
     await setAuthToken(res.token);
+    setPendingQueue(await getOfflineQueue().catch(() => []));
     void syncWidgetAuthToken(res.token);
     setIsLocked(false);
     setUser(res.user);
@@ -474,6 +473,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }),
     });
     await setAuthToken(res.token);
+    setPendingQueue(await getOfflineQueue().catch(() => []));
     void syncWidgetAuthToken(res.token);
     setIsLocked(false);
     setUser(res.user);
@@ -492,8 +492,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setIsAppObscured(false);
     setPendingQueue([]);
     clearWidgetSnapshot();
-    void clearOfflineQueue();
-    void clearOfflineCaches();
   }, []);
 
   const updateUserName = React.useCallback((name: string) => {

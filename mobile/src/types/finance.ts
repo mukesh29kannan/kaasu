@@ -18,12 +18,7 @@ export type LoanType = 'personal' | 'home' | 'vehicle' | 'education' | 'credit_c
 export type InterestType = 'reducing' | 'flat' | 'unknown';
 export type LoanStatus = 'active' | 'closed' | 'defaulted';
 export type InstallmentStatus =
-  | 'upcoming'
-  | 'due'
-  | 'overdue'
-  | 'partially_paid'
-  | 'paid'
-  | 'cancelled';
+  'upcoming' | 'due' | 'overdue' | 'partially_paid' | 'paid' | 'cancelled';
 export type ThemePreference = 'dark' | 'light' | 'system';
 
 export interface AuthUser {
@@ -44,6 +39,13 @@ export interface AccountDTO {
   creditLimitPaise?: number | null;
   billingDay?: number | null;
   dueDay?: number | null;
+  statement?: {
+    statementDate: string;
+    dueDate: string;
+    remainingPaise: number;
+    recordedAt: string;
+    balanceAtRecordingPaise: number;
+  } | null;
   isDefault: boolean;
   isArchived: boolean;
   createdAt: string;
@@ -237,6 +239,8 @@ export interface DashboardSummaryDTO {
   upcomingEmis: LoanInstallmentDTO[];
   overdueEmis: LoanInstallmentDTO[];
   overdueObligations: ObligationDTO[];
+  upcomingObligations?: ObligationDTO[];
+  generatedAt?: string;
   recentTransactions: TransactionDTO[];
   accounts: AccountDTO[];
   monthlySpendingByCategory: Array<{
@@ -312,6 +316,21 @@ export interface AnalyticsDTO {
       deltaPaise: number;
       deltaPercent: number | null;
     } | null;
+  };
+  weeklyReview?: {
+    startDate: string;
+    endDate: string;
+    incomePaise: number;
+    expensePaise: number;
+    entryCount: number;
+  };
+  cashCommitments?: {
+    cashPaise: number;
+    cardStatementsPaise: number;
+    installmentsPaise: number;
+    personalRepaymentsPaise: number;
+    cardsToVerify: number;
+    afterRecordedPaise: number;
   };
   cashflowForecast?: {
     monthLabel: string;

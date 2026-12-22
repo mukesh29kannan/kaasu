@@ -20,13 +20,7 @@ import {
   X,
 } from 'lucide-react-native';
 import { useApp } from '@/context/AppContext';
-import {
-  CredBadge,
-  EditorialHeading,
-  Kicker,
-  MoneyText,
-  NeoPopButton,
-} from '@/components/CredUI';
+import { CredBadge, EditorialHeading, Kicker, MoneyText, NeoPopButton } from '@/components/CredUI';
 import { apiFetch } from '@/lib/api';
 import { pickNativeContact } from '@/lib/contacts-picker';
 import {
@@ -108,14 +102,18 @@ export function PaymentReminderModal({
     }
   }
 
-  function markSent() {
+  function markHandled() {
     if (target?.personId) {
-      void markPersonReminded(target.personId);
+      void markPersonReminded(target.personId)
+        .then(() => {
+          showToast('Follow-up marked handled');
+          triggerRefresh();
+        })
+        .catch(() => showToast('Could not sync reminder history.', 'danger'));
     }
   }
 
   async function handleWhatsApp() {
-    markSent();
     const ok = await openWhatsAppReminder(message, phoneInput);
     if (!ok) {
       showToast('Could not open WhatsApp on this device', 'danger');
@@ -123,7 +121,6 @@ export function PaymentReminderModal({
   }
 
   async function handleEmail() {
-    markSent();
     const ok = await openEmailReminder(subject, message, target?.email);
     if (!ok) {
       showToast('No email app available on this device', 'danger');
@@ -131,7 +128,6 @@ export function PaymentReminderModal({
   }
 
   async function handleSms() {
-    markSent();
     const ok = await openSmsReminder(message, phoneInput);
     if (!ok) {
       showToast('Could not open Messages app', 'danger');
@@ -139,7 +135,6 @@ export function PaymentReminderModal({
   }
 
   async function handleTelegram() {
-    markSent();
     const ok = await openTelegramReminder(message);
     if (!ok) {
       showToast('Could not open Telegram', 'danger');
@@ -148,7 +143,6 @@ export function PaymentReminderModal({
 
   async function handleShare() {
     try {
-      markSent();
       await shareReminderViaSystemSheet(subject, message);
     } catch {
       showToast('Could not open share sheet', 'danger');
@@ -324,7 +318,13 @@ export function PaymentReminderModal({
 
             {/* Editable Prefilled Message */}
             <View style={{ gap: 6 }}>
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+              <View
+                style={{
+                  flexDirection: 'row',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                }}
+              >
                 <Kicker>PREFILLED MESSAGE (EDITABLE)</Kicker>
                 <View style={{ flexDirection: 'row', borderWidth: 1, borderColor: colors.border }}>
                   {(['classic', 'tanglish'] as const).map((v) => {
@@ -372,6 +372,16 @@ export function PaymentReminderModal({
               />
             </View>
 
+            {target.personId && (
+              <NeoPopButton
+                title="Mark follow-up handled"
+                variant="secondary"
+                onPress={markHandled}
+              />
+            )}
+            <Text style={{ fontSize: 12, color: colors.inkSecondary }}>
+              Sharing opens another app. Kaasu cannot verify delivery.
+            </Text>
             {/* Primary WhatsApp Action */}
             <NeoPopButton
               title={

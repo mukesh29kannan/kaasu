@@ -182,6 +182,29 @@ export const updateAccountSchema = z.object({
   dueDay: optionalDayOfMonthSchema,
   isDefault: z.boolean().optional(),
   isArchived: z.boolean().optional(),
+  statement: z
+    .object({
+      statementDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      remainingRupees: z.string().refine((v) => {
+        try {
+          parseRupeesToPaise(v, { allowZero: true });
+          return true;
+        } catch {
+          return false;
+        }
+      }, 'Enter a valid amount'),
+    })
+    .refine(
+      (v) =>
+        [v.statementDate, v.dueDate].every((d) => {
+          const date = new Date(d + 'T00:00:00Z');
+          return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === d;
+        }) && v.dueDate >= v.statementDate,
+      'Enter valid statement and due dates',
+    )
+    .nullable()
+    .optional(),
 });
 
 // --- Categories ---

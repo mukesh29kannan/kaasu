@@ -103,42 +103,38 @@ export function PaymentReminderDialog({
     window.open(url, '_blank', 'noopener,noreferrer');
   };
 
-  const markSent = () => {
+  const markHandled = () => {
     if (target.personId) {
-      markPersonReminded(target.personId);
+      void markPersonReminded(target.personId)
+        .then(() => triggerRefresh())
+        .catch(() => toast.error('Could not sync reminder history.'));
     }
   };
 
   const handleWhatsApp = () => {
-    markSent();
     openExternal(buildWhatsAppUrl(message, phoneInput));
   };
 
   const handleInstagram = async () => {
-    markSent();
     await copyMessage('Message copied — paste it in Instagram DM');
     openExternal(INSTAGRAM_DIRECT_WEB_URL);
   };
 
   const handleTelegram = () => {
-    markSent();
     openExternal(buildTelegramUrl(message));
   };
 
   const handleEmail = () => {
-    markSent();
     window.location.href = buildMailtoUrl(subject, message, target.email);
   };
 
   const handleSms = () => {
-    markSent();
     window.location.href = buildSmsUrl(message, phoneInput);
   };
 
   const handleWebShare = async () => {
     try {
       await navigator.share({ title: subject, text: message });
-      markSent();
     } catch {
       // User dismissed share sheet
     }
@@ -240,6 +236,15 @@ export function PaymentReminderDialog({
             />
           </div>
 
+          {target.personId && (
+            <Button type="button" variant="outline" className="w-full" onClick={markHandled}>
+              Mark follow-up handled
+            </Button>
+          )}
+          <p className="text-xs text-foreground-muted">
+            Sharing opens another app; Kaasu does not verify delivery. Mark it handled only after
+            following up.
+          </p>
           <Button type="button" variant="primary" className="w-full" onClick={handleWhatsApp}>
             <MessageCircle className="h-4 w-4" />
             {normalizedPhone

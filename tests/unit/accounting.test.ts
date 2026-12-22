@@ -199,4 +199,60 @@ describe('KAASU Accounting Semantics Engine', () => {
     expect(summary.totalAvailableLimitPaise).toBe(92_500_00);
     expect(summary.utilizationPercent).toBe(8);
   });
+  it('excludes investments and archived accounts from liquid cash, and leaves unknown card limits unknown', () => {
+    const accounts = [
+      { id: 'bank', type: 'bank' as const, openingBalancePaise: 0, currentBalancePaise: 100000 },
+      {
+        id: 'investment',
+        type: 'investment' as const,
+        openingBalancePaise: 0,
+        currentBalancePaise: 900000,
+      },
+      {
+        id: 'old',
+        type: 'cash' as const,
+        openingBalancePaise: 0,
+        currentBalancePaise: 50000,
+        isArchived: true,
+      },
+      {
+        id: 'card-known',
+        type: 'credit_card' as const,
+        openingBalancePaise: 0,
+        currentBalancePaise: -10000,
+        creditLimitPaise: 100000,
+      },
+      {
+        id: 'card-unknown',
+        type: 'credit_card' as const,
+        openingBalancePaise: 0,
+        currentBalancePaise: -20000,
+      },
+    ];
+    expect(calculateTotalCashBalance(accounts)).toBe(100000);
+    expect(calculateCreditCardSummary(accounts)).toMatchObject({
+      totalOutstandingPaise: 30000,
+      totalAvailableLimitPaise: null,
+      utilizationPercent: null,
+    });
+  });
+  it('sums each card available credit without offsetting one over-limit card against another', () => {
+    const cards = [
+      {
+        id: 'over',
+        type: 'credit_card' as const,
+        openingBalancePaise: 0,
+        currentBalancePaise: -150000,
+        creditLimitPaise: 100000,
+      },
+      {
+        id: 'open',
+        type: 'credit_card' as const,
+        openingBalancePaise: 0,
+        currentBalancePaise: -10000,
+        creditLimitPaise: 100000,
+      },
+    ];
+    expect(calculateCreditCardSummary(cards).totalAvailableLimitPaise).toBe(90000);
+  });
 });

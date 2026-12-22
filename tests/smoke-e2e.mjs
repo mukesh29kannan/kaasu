@@ -31,7 +31,7 @@ async function waitForServer(baseUrl, timeoutMs = 30000) {
 }
 
 async function main() {
-  const port = 3457;
+  const port = Number(process.env.KAASU_QA_PORT || 3457);
   const baseUrl = `http://127.0.0.1:${port}`;
   let replSet;
   let mailServer;
@@ -84,7 +84,7 @@ async function main() {
     assert(manifestJson.short_name === 'KAASU' && manifestJson.theme_color === '#0a0a0a', 'Manifest invalid');
     assert((await fetch(`${baseUrl}/sw.js`)).status === 200, 'SW missing');
     assert((await fetch(`${baseUrl}/offline`)).status === 200, 'Offline page missing');
-    assert((await fetch(`${baseUrl}/this-route-does-not-exist`)).status === 404, '404 route failed');
+    const missingRoute = await fetch(`${baseUrl}/this-route-does-not-exist`); assert(missingRoute.status === 404, '404 route failed: ' + missingRoute.status + ' ' + serverLogs + ' ' + (await missingRoute.text()).slice(0,500));
 
     console.log('[4/10] Checking auth guards & malformed JSON / invalid input handling...');
     const homeUnauth = await fetch(`${baseUrl}/home`, { redirect: 'manual' });
@@ -288,6 +288,18 @@ async function main() {
       assert(response.status === expected, `${method} ${path}: expected ${expected}, received ${response.status}: ${JSON.stringify(json)}`);
       return json.data;
     }
+    const possibleDuplicate = await api('/api/transactions/possible-duplicate', 'POST', {type:'expense',accountId,amountRupees:'1250.50',date:'2026-12-17'});
+    assert(possibleDuplicate.possibleDuplicate === true, 'Duplicate review did not detect matching transaction');
+    const newPayment = await api('/api/transactions/possible-duplicate', 'POST', {type:'expense',accountId,amountRupees:'1250.51',date:'2026-12-17'});
+    assert(newPayment.possibleDuplicate === false, 'Different amount must not match');
+    const followUp = await api('/api/reminders', 'POST', {personId});
+    assert(followUp[personId] > 0, 'Reminder history not persisted');
+    assert((await api('/api/reminders'))[personId] === followUp[personId], 'Reminder history did not persist');
+    const cardForStatement = await api('/api/accounts','POST',{name:'QA statement card',type:'credit_card',openingBalanceRupees:'-1000',creditLimitRupees:'10000'},201);
+    const statement = await api('/api/accounts/'+cardForStatement.id,'PATCH',{statement:{statementDate:'2026-12-15',dueDate:'2027-01-05',remainingRupees:'500'}});
+    assert(statement.statement.remainingPaise === 50000 && statement.currentBalancePaise === -100000, 'Statement snapshot changed ledger or was not recorded');
+    await api('/api/accounts/'+cardForStatement.id,'PATCH',{statement:{statementDate:'2026-02-31',dueDate:'2027-01-05',remainingRupees:'500'}},400);
+    assert((await api('/api/dashboard')).accounts.find(a=>a.id===cardForStatement.id).statement.remainingPaise === 50000,'Statement missing from dashboard');
     const category = await api('/api/categories', 'POST', { name: 'Travel QA', kind: 'expense', color: '#214d3c' }, 201);
     await api(`/api/categories/${category.id}`, 'PATCH', { name: 'Travel revised' });
     await api(`/api/accounts/${accountId}`, 'PATCH', { institution: 'QA Bank' });
@@ -310,6 +322,11 @@ async function main() {
     await api('/api/export?format=json');
     console.log('Extended API contracts passed: categories, account edit, detail routes, income, transfer, reversal, invalid dates, analytics and JSON export.');
 
+    if (process.env.RUN_FREE_IMPORT_QA === 'true' || process.argv.includes('--all')) {
+      const {runFreeImportQA}=await import('./free-import-browser.mjs');
+      await runFreeImportQA({baseUrl,accountId});
+    }
+
     if (process.env.RUN_TREE_QA === 'true') {
       const { runTreeQA } = await import('./tree-browser.mjs');
       await runTreeQA({ baseUrl, baseline: process.env.TREE_BASELINE === 'true' });
@@ -326,11 +343,11 @@ async function main() {
           const { runBrowserWorkflows } = await import('./browser-workflows.mjs');
           await runBrowserWorkflows({ browser, baseUrl, deliveredMail, engine });
         }
-        for (const viewport of (engine === 'chromium' ? [{ width: 402, height: 874 }, { width: 375, height: 812 }, { width: 1440, height: 1000 }] : [{ width: 402, height: 874 }, { width: 375, height: 812 }])) {
+        for (const viewport of (engine === 'chromium' ? [{ width: 402, height: 874 }, { width: 375, height: 812 }, { width: 768, height: 1024 }, { width: 1440, height: 1000 }] : [{ width: 402, height: 874 }, { width: 375, height: 812 }])) {
           const context = await browser.newContext({ ...(viewport.width < 768 ? devices['iPhone 15 Pro'] : {}), viewport, isMobile: viewport.width < 768, hasTouch: viewport.width < 768, locale: 'en-IN', timezoneId: 'Asia/Kolkata' });
           const page = await context.newPage();
           const errors = [];
-          page.on('pageerror', e => errors.push(e.message));
+          page.on('pageerror', e => errors.push(page.url() + ': ' + e.message));
           await page.goto(`${baseUrl}/login`);
           await page.locator('#login-email').waitFor();
           await page.waitForLoadState('networkidle');
@@ -339,11 +356,25 @@ async function main() {
           await page.getByLabel(/^Password/i).fill('KaasuPassword123');
           await page.getByRole('button', { name: 'Continue', exact: true }).click();
           await page.waitForURL('**/home');
-          await page.getByText('Available balance', { exact: true }).waitFor();
+          await page.getByText('Recorded cash balance', { exact: true }).waitFor();
+          await page.getByRole('button', {name:'Hide home amounts'}).click();
+          await page.getByText('Home amounts hidden',{exact:true}).waitFor();
+          assert(await page.locator('.grove-total').count() === 0,'Privacy mode left home balance rendered');
+          await page.getByRole('button',{name:'Show amounts'}).click();
+          await page.getByText('Recorded cash balance',{exact:true}).waitFor();
+          await page.getByRole('button',{name:'View tree'}).click();
+          await page.locator('canvas.grove-model[data-motion="live"]').waitFor();
+          const treeSize = await page.locator('canvas.grove-model').evaluate(el => ({clientWidth:el.clientWidth,clientHeight:el.clientHeight,width:el.width,height:el.height,viewport:innerWidth}));
+          assert(treeSize.clientWidth > 0 && treeSize.clientWidth <= treeSize.viewport && treeSize.width <= 1600 && treeSize.height <= 900,'Tree exceeds its layout or render buffer');
+          if (viewport.width===402) await page.locator('.grove-frame').screenshot({path:`artifacts/tree-open-${engine}.png`});
+          await page.getByRole('button',{name:'Close tree'}).evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
+          await page.getByRole('button',{name:'Close tree'}).click();
+          assert(await page.locator('canvas.grove-model').count() === 0,'Closed tree still rendering');
+
           await context.request.patch(`${baseUrl}/api/settings`, { data: { theme: 'light' } });
           await page.goto(`${baseUrl}/home`);
           await page.waitForLoadState('networkidle');
-          for (const route of ['/home', '/activity', '/cards', '/people', `/people/${personId}`, '/lending', '/borrowing', '/loans', `/loans/${loanId}`, '/insights', '/settings']) {
+          for (const route of ['/home', '/activity', '/cards', '/commitments', '/people', `/people/${personId}`, '/lending', '/borrowing', '/loans', `/loans/${loanId}`, '/insights', '/settings']) {
             await page.goto(`${baseUrl}${route}`);
             await page.waitForLoadState('networkidle');
             assert(!await page.getByText('Something went wrong', { exact: true }).count(), `Route crashed: ${route}`);
@@ -395,13 +426,15 @@ async function main() {
             await depthCard.hover({ position: { x: 30, y: 30 } });
             assert(await depthCard.evaluate(el => el.style.getPropertyValue('--tilt-x') !== ''), 'Desktop depth lighting did not respond');
           }
+          await page.getByRole('button',{name:'View tree'}).click();
           await page.emulateMedia({ reducedMotion: 'reduce' });
-          await page.evaluate(()=>window.scrollTo({top:0,behavior:'instant'}));
-          const treeRenderer = await page.locator('.grove-scene').getAttribute('data-renderer');
+          const treeRenderer = await page.locator('.grove-scene[data-renderer="canvas"]').getAttribute('data-renderer');
           if(treeRenderer==='webgl' || treeRenderer==='canvas'){
             await page.locator('canvas[data-motion="still"]').waitFor();
             assert(!await page.locator('.tree-pause').count(),'Reduced motion must stop tree animation');
           }
+          await page.getByRole('button',{name:'Close tree'}).evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
+          await page.getByRole('button',{name:'Close tree'}).click();
           assert(errors.length === 0, `Browser errors: ${errors.join('; ')}`);
           await context.close();
           console.log(`${engine} routes verified at ${viewport.width} × ${viewport.height}`);
@@ -453,4 +486,3 @@ main().catch((err) => {
   console.error(err);
   process.exit(1);
 });
-

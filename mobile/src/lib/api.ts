@@ -5,7 +5,8 @@ import Constants from 'expo-constants';
 const TOKEN_KEY = 'kaasu_auth_token';
 const API_URL_KEY = 'kaasu_api_base_url';
 const DEFAULT_API_URL =
-  (Constants.expoConfig?.extra?.apiBaseUrl as string | undefined) || 'https://kaasu-one-beta.vercel.app';
+  (Constants.expoConfig?.extra?.apiBaseUrl as string | undefined) ||
+  'https://kaasu-one-beta.vercel.app';
 
 let cachedToken: string | null = null;
 let cachedApiUrl: string = DEFAULT_API_URL;
@@ -22,7 +23,12 @@ export async function initApiClient(): Promise<{ token: string | null; apiUrl: s
       AsyncStorage.getItem(API_URL_KEY),
     ]);
     cachedToken = token;
-    if (savedUrl && /^https?:\/\//i.test(savedUrl)) {
+    if (
+      __DEV__ &&
+      savedUrl &&
+      (/^https?:\/\/(localhost|127\.0\.0\.1|10\.0\.2\.2)(:\d+)?$/.test(savedUrl) ||
+        savedUrl === DEFAULT_API_URL)
+    ) {
       cachedApiUrl = savedUrl.replace(/\/+$/, '');
     }
   } catch {
@@ -37,6 +43,10 @@ export function getApiBaseUrl(): string {
 
 export async function setApiBaseUrl(url: string): Promise<void> {
   const clean = url.trim().replace(/\/+$/, '');
+  if (!__DEV__ || cachedToken)
+    throw new Error('Server changes are only available in development while signed out.');
+  if (clean && !/^https?:\/\/(localhost|127\.0\.0\.1|10\.0\.2\.2)(:\d+)?$/.test(clean))
+    throw new Error('Use a local development server.');
   cachedApiUrl = clean || DEFAULT_API_URL;
   await AsyncStorage.setItem(API_URL_KEY, cachedApiUrl);
 }
@@ -47,6 +57,32 @@ export async function setAuthToken(token: string | null): Promise<void> {
     await SecureStore.setItemAsync(TOKEN_KEY, token);
   } else {
     await SecureStore.deleteItemAsync(TOKEN_KEY);
+  }
+}
+
+// Scope is a storage isolation key, never proof of server authorization.
+export function getAuthScope(): string | null {
+  try {
+    const part = cachedToken?.split('.')[1];
+    if (!part) return null;
+    const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+    let bits = 0,
+      count = 0,
+      decoded = '';
+    for (const c of part) {
+      const v = alphabet.indexOf(c);
+      if (v < 0) break;
+      bits = (bits << 6) | v;
+      count += 6;
+      if (count >= 8) {
+        count -= 8;
+        decoded += String.fromCharCode((bits >> count) & 255);
+      }
+    }
+    const sub = JSON.parse(decoded).sub;
+    return typeof sub === 'string' && /^[a-f0-9]{24}$/i.test(sub) ? sub : null;
+  } catch {
+    return null;
   }
 }
 
@@ -80,7 +116,9 @@ export async function apiFetch<T>(
   };
 
   const url = `${cachedApiUrl}${path.startsWith('/') ? path : `/${path}`}`;
+  const requestToken = cachedToken;
   const response = await fetch(url, { ...rest, headers });
+  if (requestToken !== cachedToken) throw new ApiError('Session changed. Please retry.', 409);
 
   if (response.status === 401 && !skipAuthRedirect) {
     await setAuthToken(null);
@@ -97,6 +135,7 @@ export async function apiFetch<T>(
     }
   }
 
+  if (requestToken !== cachedToken) throw new ApiError('Session changed. Please retry.', 409);
   if (!response.ok || (json && json.success === false)) {
     throw new ApiError(
       json?.error?.message || `Request failed with status ${response.status}`,
@@ -108,6 +147,7 @@ export async function apiFetch<T>(
 }
 
 export async function apiFetchText(path: string): Promise<string> {
+  const requestToken = cachedToken;
   const url = `${cachedApiUrl}${path.startsWith('/') ? path : `/${path}`}`;
   const response = await fetch(url, {
     headers: {
@@ -117,5 +157,7 @@ export async function apiFetchText(path: string): Promise<string> {
   if (!response.ok) {
     throw new ApiError(`Export failed (${response.status})`, response.status);
   }
-  return response.text();
+  const result = await response.text();
+  if (requestToken !== cachedToken) throw new ApiError('Session changed. Please retry.', 409);
+  return result;
 }

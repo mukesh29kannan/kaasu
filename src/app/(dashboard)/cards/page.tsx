@@ -198,7 +198,7 @@ export default function CreditCardsPage() {
               }
             >
               <Receipt className="h-3.5 w-3.5" />
-              Pay Bill
+              Record payment
             </Button>
           )}
           <Button size="sm" variant="primary" onClick={() => openAction('credit_card')}>
@@ -212,7 +212,7 @@ export default function CreditCardsPage() {
       <Card className="overflow-hidden">
         <div className="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 divide-x divide-divider">
           <div className="p-4 sm:p-5">
-            <p className="editorial-eyebrow">Total Bill Due</p>
+            <p className="editorial-eyebrow">Total outstanding</p>
             <MoneyDisplay
               paise={summary.totalOutstandingPaise}
               tone={summary.totalOutstandingPaise > 0 ? 'warning' : 'default'}
@@ -224,7 +224,7 @@ export default function CreditCardsPage() {
             </p>
           </div>
           <div className="p-4 sm:p-5">
-            <p className="editorial-eyebrow">Total Limit</p>
+            <p className="editorial-eyebrow">Known Limits</p>
             {summary.totalCreditLimitPaise > 0 ? (
               <MoneyDisplay
                 paise={summary.totalCreditLimitPaise}
@@ -265,13 +265,7 @@ export default function CreditCardsPage() {
               {summary.utilizationPercent !== null ? `${summary.utilizationPercent}%` : '—'}
             </p>
             <p className="text-[11px] text-foreground-muted mt-1">
-              {summary.utilizationPercent !== null
-                ? summary.utilizationPercent <= 30
-                  ? copy.cards.utilHealthy
-                  : summary.utilizationPercent < 75
-                    ? copy.cards.utilModerate
-                    : copy.cards.utilHigh
-                : 'Add card limits to track'}
+              {summary.utilizationPercent !== null ? 'Recorded usage' : 'Add card limits to track'}
             </p>
           </div>
         </div>
@@ -336,18 +330,10 @@ export default function CreditCardsPage() {
 
                     <div className="flex items-center gap-2 shrink-0">
                       {dueInfo && (
-                        <Badge
-                          variant={
-                            duePaise > 0 && dueInfo.daysUntilDue <= 5
-                              ? 'danger'
-                              : duePaise > 0 && dueInfo.daysUntilDue <= 10
-                                ? 'warning'
-                                : 'mono'
-                          }
-                        >
+                        <Badge variant="mono">
                           {dueInfo.daysUntilDue === 0
-                            ? 'DUE TODAY'
-                            : `DUE ${formatDateIN(dueInfo.dueDate).slice(0, 6).toUpperCase()}`}
+                            ? 'USUAL DATE TODAY'
+                            : `USUAL ${formatDateIN(dueInfo.dueDate).slice(0, 6).toUpperCase()}`}
                         </Badge>
                       )}
                       <button
@@ -365,7 +351,7 @@ export default function CreditCardsPage() {
                   <div className="border-y border-divider py-4 space-y-3">
                     <div className="flex items-baseline justify-between gap-4">
                       <div>
-                        <p className="cred-kicker">TOTAL BILL DUE</p>
+                        <p className="cred-kicker">CARD OUTSTANDING</p>
                         <MoneyDisplay
                           paise={duePaise}
                           tone={duePaise > 0 ? 'default' : 'muted'}
@@ -389,8 +375,8 @@ export default function CreditCardsPage() {
                         ) : dueInfo ? (
                           <p className="font-mono text-[10.5px] uppercase tracking-[0.12em] text-foreground-muted">
                             {dueInfo.daysUntilDue === 0
-                              ? 'Due today'
-                              : `In ${dueInfo.daysUntilDue} day${dueInfo.daysUntilDue === 1 ? '' : 's'}`}
+                              ? 'Usual date today'
+                              : `Usual date in ${dueInfo.daysUntilDue} day${dueInfo.daysUntilDue === 1 ? '' : 's'}`}
                           </p>
                         ) : null}
                         {card.billingDay && (
@@ -401,6 +387,37 @@ export default function CreditCardsPage() {
                       </div>
                     </div>
 
+                    <div className="space-y-1 border-t border-divider pt-3 text-sm">
+                      {card.statement ? (
+                        <>
+                          <div className="flex flex-wrap justify-between gap-2">
+                            <span>Recorded statement remaining</span>
+                            <MoneyDisplay paise={card.statement.remainingPaise} tone="warning" />
+                          </div>
+                          <p className="text-xs text-foreground-secondary">
+                            Statement {formatDateIN(card.statement.statementDate)} · Due{' '}
+                            {formatDateIN(card.statement.dueDate)}
+                          </p>
+                          <p className="text-xs text-foreground-muted">
+                            Confirmed by you on {formatDateIN(card.statement.recordedAt)}. Check
+                            with your issuer after any payment or spending.
+                          </p>
+                          {card.statement.balanceAtRecordingPaise !== card.currentBalancePaise && (
+                            <p role="status" className="text-xs text-warning">
+                              Ledger changed since verification. Review statement.
+                            </p>
+                          )}
+                        </>
+                      ) : (
+                        <p className="text-xs text-foreground-secondary">
+                          No verified statement yet. The outstanding balance may include unbilled
+                          purchases.
+                        </p>
+                      )}
+                      <Button size="sm" variant="outline" onClick={() => setEditingCard(card)}>
+                        Record statement
+                      </Button>
+                    </div>
                     {card.creditLimitPaise && card.creditLimitPaise > 0 ? (
                       <div className="space-y-1.5">
                         <div className="flex items-center justify-between text-xs gap-2">
@@ -443,7 +460,7 @@ export default function CreditCardsPage() {
                       className="flex-1 min-w-[120px]"
                       onClick={() => openAction('card_bill', { cardId: card.id })}
                     >
-                      Pay Bill <ArrowRight className="h-3.5 w-3.5" />
+                      Record payment <ArrowRight className="h-3.5 w-3.5" />
                     </Button>
                     <Button
                       size="sm"

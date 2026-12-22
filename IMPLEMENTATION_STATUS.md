@@ -1,9 +1,5 @@
 # Kaasu implementation status
 
-The application-wide design overhaul and the known feature/integrity fixes are implemented. [RELEASE_REVIEW.md](./RELEASE_REVIEW.md) is the current record of changes and acceptance scope.
+The latest product iteration is documented in [PRODUCT_IMPLEMENTATION_FREE.md](./PRODUCT_IMPLEMENTATION_FREE.md). Kaasu stays free, with the existing visual system retained. The prior release review in [RELEASE_REVIEW.md](./RELEASE_REVIEW.md) describes an earlier build, not verification of the current source.
 
-Verification is performed with `npm run test`, `npm run lint`, `npm run format:check`, `npm run build` and `npm run test:fullstack`. The full-stack suite uses isolated data, a local email stub, Chrome and WebKit. Production email credentials, a real deployment and physical-device acceptance are owner/environment requirements.
-
-## Final checks
-
-All final checks passed: production build, typecheck, lint, formatting, 58 unit/integration tests, 9 browser smoke tests, complete Chrome/WebKit mobile workflows and 50 main-route checks. See [artifacts/qa-results.json](./artifacts/qa-results.json) for the machine-readable result.
+Run `npm run typecheck`, `npm run lint`, `npm run test:unit`, `npm run test:integration`, `npm run test:mobile`, `npm run build` and `npm run test:fullstack` for acceptance. The mobile suite uses mocked secure storage and network calls. The full-stack suite uses isolated MongoDB, a local email stub and browsers. Physical-device native verification and production deployment remain distinct release gates.

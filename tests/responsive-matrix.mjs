@@ -94,7 +94,7 @@ export async function runResponsiveMatrix({ browser, baseUrl, personId, loanId }
     await page.locator('#login-password').fill('KaasuPassword123');
     await page.getByRole('button', { name: 'Continue', exact: true }).click();
     await page.waitForURL('**/home');
-    await page.getByText('Available balance', { exact: true }).waitFor();
+    await page.getByText('Recorded cash balance', { exact: true }).waitFor();
 
     const routes = ['/home', '/activity', '/people', `/people/${personId}`, '/lending', '/borrowing', '/loans', `/loans/${loanId}`, '/insights', '/settings'];
     for (const appearance of ['light', 'dark']) {
@@ -104,7 +104,7 @@ export async function runResponsiveMatrix({ browser, baseUrl, personId, loanId }
         await page.goto(baseUrl + route);
         await page.locator(`html.${appearance}`).waitFor({ state: 'attached' });
         await page.waitForLoadState('networkidle');
-        if (route === '/home') await page.getByText('Available balance', { exact: true }).waitFor();
+        if (route === '/home') await page.getByText('Recorded cash balance', { exact: true }).waitFor();
         await auditPage(page, `matrix-${routeName(route)}-${appearance}`);
         for (const viewport of VIEWPORTS) await verify(page, route, appearance, viewport);
         console.log(`Responsive matrix: ${routeName(route)} ${appearance}, ${VIEWPORTS.length} viewports`);

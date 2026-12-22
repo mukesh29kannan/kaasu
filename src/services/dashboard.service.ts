@@ -175,9 +175,15 @@ export async function getDashboardSummary(
     monthlyEmiObligationPaise: loansOverview.summary.monthlyEmiObligationPaise,
     totalKnownLoanOutstandingPaise: loansOverview.summary.totalKnownOutstandingPaise,
     hasUnknownLoanPrincipal: loansOverview.summary.hasUnknownPrincipal,
-    upcomingEmis: loansOverview.upcomingEmis.slice(0, 5),
+    upcomingEmis: loansOverview.upcomingEmis.slice(0, 12),
     overdueEmis: loansOverview.overdueEmis,
     overdueObligations,
+    upcomingObligations: obligations
+      .filter(
+        (o) => o.remainingAmountPaise > 0 && o.status !== 'overdue' && o.expectedRepaymentDate,
+      )
+      .sort((a, b) => a.expectedRepaymentDate!.localeCompare(b.expectedRepaymentDate!)),
+    generatedAt: now.toISOString(),
     recentTransactions: recentTxPage.items,
     accounts,
     monthlySpendingByCategory,

@@ -14,6 +14,13 @@ export interface IAccount extends Document {
   creditLimitPaise?: number | null;
   billingDay?: number | null;
   dueDay?: number | null;
+  statement?: {
+    statementDate: string;
+    dueDate: string;
+    remainingPaise: number;
+    recordedAt: Date;
+    balanceAtRecordingPaise: number;
+  } | null;
   isDefault: boolean;
   isArchived: boolean;
   createdAt: Date;
@@ -101,6 +108,19 @@ const AccountSchema = new Schema<IAccount>(
           v === null || v === undefined || (Number.isInteger(v) && v >= 1 && v <= 31),
         message: 'dueDay must be between 1 and 31',
       },
+    },
+    statement: {
+      type: new Schema(
+        {
+          statementDate: { type: String, required: true },
+          dueDate: { type: String, required: true },
+          remainingPaise: { type: Number, required: true, min: 0, validate: Number.isSafeInteger },
+          recordedAt: { type: Date, required: true },
+          balanceAtRecordingPaise: { type: Number, required: true, validate: Number.isSafeInteger },
+        },
+        { _id: false },
+      ),
+      default: null,
     },
     isDefault: {
       type: Boolean,

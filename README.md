@@ -2,6 +2,8 @@
 
 **KAASU** (*Money / Cash*) is a mobile-first personal finance management system built for India (`INR ₹`, `en-IN`, `Asia/Kolkata`).
 
+**Product policy:** Kaasu is free for all users, without subscriptions or gated features. It is a recorded money book, not a live bank feed or payment service. See [this release implementation](./PRODUCT_IMPLEMENTATION_FREE.md) for scope and launch gates.
+
 ---
 
 ## Core Architecture & Financial Guarantees

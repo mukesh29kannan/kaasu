@@ -1,9 +1,11 @@
 'use client';
 
+import { CommitmentsList } from '@/components/layout/commitments-list';
 import { BalancePanel } from '@/components/tree/balance-panel';
 import { useRequestGate } from '@/lib/utils/use-request-gate';
 import * as React from 'react';
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
 import { useSession } from 'next-auth/react';
 import { motion } from 'motion/react';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
@@ -15,6 +17,8 @@ import {
   Banknote,
   Building2,
   CreditCard,
+  Eye,
+  EyeOff,
   HandCoins,
   Landmark,
   Receipt,
@@ -43,6 +47,11 @@ import {
 } from '@/lib/money/accounting';
 import { formatDateIN, toZonedDate } from '@/lib/utils/date';
 import type { DashboardSummaryDTO } from '@/types/finance';
+
+const LivingTree = dynamic(
+  () => import('@/components/tree/balance-tree').then((m) => m.BalanceTree),
+  { ssr: false },
+);
 
 function getAccountIcon(type: string) {
   switch (type) {
@@ -80,6 +89,8 @@ export default function HomeOverview({
   const [data, setData] = React.useState<DashboardSummaryDTO | null>(cachedDashboard);
   const [istHour, setIstHour] = React.useState(() => getIstHour());
   const greeting = getGreeting(vibe, istHour);
+  const [treeOpen, setTreeOpen] = React.useState(false);
+  const [privateHome, setPrivateHome] = React.useState(false);
   const [loading, setLoading] = React.useState(!cachedDashboard);
   const [error, setError] = React.useState<string | null>(null);
 
@@ -141,10 +152,33 @@ export default function HomeOverview({
   const overdueTotalCount = data.overdueEmis.length + data.overdueObligations.length;
   const trend = data.monthlyTrend ?? [];
   const hasTrendData = trend.some((m) => m.expensePaise > 0 || m.incomePaise > 0);
-  const liquidAccounts = data.accounts.filter((acc) => acc.type !== 'credit_card');
-  const creditCards = data.accounts.filter((acc) => acc.type === 'credit_card');
+  const liquidAccounts = data.accounts.filter(
+    (acc) => !acc.isArchived && acc.type !== 'credit_card' && acc.type !== 'investment',
+  );
+  const creditCards = data.accounts.filter((acc) => !acc.isArchived && acc.type === 'credit_card');
   const cardSummary = calculateCreditCardSummary(data.accounts);
 
+  if (privateHome)
+    return (
+      <div className="space-y-4">
+        <div className="flex items-center justify-between gap-3">
+          <h1 className="page-heading">Overview</h1>
+          <Button variant="outline" onClick={() => setPrivateHome(false)}>
+            <Eye className="h-4 w-4" /> Show amounts
+          </Button>
+        </div>
+        <Card>
+          <CardContent className="p-5 space-y-3">
+            <h2 className="font-editorial text-xl font-bold">Home amounts hidden</h2>
+            <p className="text-sm text-foreground-muted">
+              Your financial details are hidden on this screen only. Other screens still show your
+              records.
+            </p>
+            <Button onClick={() => openAction('expense')}>Record expense</Button>
+          </CardContent>
+        </Card>
+      </div>
+    );
   return (
     <div className="space-y-4 sm:space-y-5">
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 justify-between">
@@ -154,9 +188,19 @@ export default function HomeOverview({
             {greeting}, {firstName}
           </h1>
         </div>
-        <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.16em] tabular-nums text-foreground-muted">
-          {data.systemStatus.monthLabel}
-        </p>
+        <div className="flex items-center gap-2">
+          <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.16em] tabular-nums text-foreground-muted">
+            {data.systemStatus.monthLabel}
+          </p>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => setPrivateHome(true)}
+            aria-label="Hide home amounts"
+          >
+            <EyeOff className="h-4 w-4" />
+          </Button>
+        </div>
       </div>
 
       {error && (
@@ -171,6 +215,57 @@ export default function HomeOverview({
         </div>
       )}
       <BalancePanel data={data} />
+      <div className="border border-border bg-surface p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-sm font-medium">Living balance tree</span>
+          <Button
+            size="sm"
+            variant="ghost"
+            aria-expanded={treeOpen}
+            onClick={() => setTreeOpen((v) => !v)}
+          >
+            {treeOpen ? 'Close tree' : 'View tree'}
+          </Button>
+        </div>
+        {treeOpen && (
+          <div className="mt-2">
+            <LivingTree paise={data.totalAvailableBalancePaise} />
+            <p className="text-xs text-foreground-muted mt-2">
+              A visual reflection of recorded cash, not a financial health score.
+            </p>
+          </div>
+        )}
+      </div>
+      {data.generatedAt && (
+        <p className="text-xs text-foreground-muted">
+          Last refreshed{' '}
+          {new Date(data.generatedAt).toLocaleTimeString('en-IN', {
+            timeZone: 'Asia/Kolkata',
+            hour: 'numeric',
+            minute: '2-digit',
+          })}{' '}
+          IST · Recorded, not bank-synced
+        </p>
+      )}
+      {data.recentTransactions.length === 0 &&
+        data.accounts.length === 1 &&
+        data.totalAvailableBalancePaise === 0 && (
+          <section className="border border-border bg-surface p-4 space-y-3">
+            <h2 className="font-editorial text-lg font-bold">Set up your money</h2>
+            <p className="text-sm text-foreground-secondary">
+              Start by recording what is already in your bank or wallet. This is a balance
+              correction, not income. Then add your first expense.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <Button onClick={() => openAction('adjustment', { accountId: data.accounts[0]!.id })}>
+                Set opening balance
+              </Button>
+              <Button variant="outline" onClick={() => openAction('expense')}>
+                Record expense
+              </Button>
+            </div>
+          </section>
+        )}
 
       {/* Overdue Alert Strip (Quiet, Actionable, Only Shown When Real Overdue Items Exist) */}
       {overdueTotalCount > 0 && (
@@ -274,6 +369,8 @@ export default function HomeOverview({
         </div>
       </BlurFade>
 
+      <CommitmentsList data={data} compact />
+
       {/* Independent Receivables & Payables Strip (Never Offset) */}
       <div className="grove-debts">
         <Link href="/lending">
@@ -296,6 +393,103 @@ export default function HomeOverview({
         </Link>
       </div>
 
+      {/* Bottom Split: Recent Transactions + Expense Breakdown */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <BlurFade delay={0.16} className="lg:col-span-8">
+          <Card>
+            <CardHeader>
+              <CardTitle>Recent Transactions</CardTitle>
+              <Link
+                href="/activity"
+                className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+              >
+                View all <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
+            </CardHeader>
+            {data.recentTransactions.length === 0 ? (
+              <CardContent>
+                <EmptyState
+                  code="No Activity"
+                  title="No transactions yet"
+                  description="Record your first expense, income, or transfer to populate your feed."
+                  action={
+                    <Button size="sm" onClick={() => openAction('expense')}>
+                      Record Transaction
+                    </Button>
+                  }
+                />
+              </CardContent>
+            ) : (
+              <div className="divide-y divide-divider">
+                {data.recentTransactions.slice(0, 4).map((tx) => (
+                  <TransactionRow key={tx.id} tx={tx} />
+                ))}
+              </div>
+            )}
+          </Card>
+        </BlurFade>
+
+        <BlurFade delay={0.18} className="lg:col-span-4">
+          <Card className="h-full">
+            <CardHeader>
+              <div>
+                <CardTitle>Expense Breakdown</CardTitle>
+                <p className="text-xs text-foreground-muted mt-0.5">This month</p>
+              </div>
+              <Link href="/insights" className="text-xs font-medium text-primary hover:underline">
+                Details
+              </Link>
+            </CardHeader>
+            <CardContent>
+              {data.monthlySpendingByCategory.length === 0 ? (
+                <p className="py-8 text-center text-xs text-foreground-muted">
+                  No expenses recorded this month.
+                </p>
+              ) : (
+                <div className="space-y-4">
+                  {data.monthlySpendingByCategory.slice(0, 6).map((cat) => {
+                    const pct =
+                      data.currentMonthExpensePaise > 0
+                        ? Math.min(
+                            100,
+                            Math.round((cat.totalPaise / data.currentMonthExpensePaise) * 100),
+                          )
+                        : 0;
+                    return (
+                      <div key={cat.categoryId} className="space-y-1.5">
+                        <div className="flex items-center justify-between text-xs gap-2">
+                          <span className="font-medium text-foreground truncate">
+                            {cat.categoryName}
+                          </span>
+                          <span className="shrink-0 flex items-center gap-2">
+                            <MoneyDisplay
+                              paise={cat.totalPaise}
+                              className="text-xs font-semibold"
+                            />
+                            <span className="font-mono text-[10.5px] text-foreground-muted w-7 text-right">
+                              {pct}%
+                            </span>
+                          </span>
+                        </div>
+                        <div className="h-1.5 w-full overflow-hidden rounded-none bg-background border border-border">
+                          <motion.div
+                            initial={{ width: 0 }}
+                            animate={{ width: `${pct}%` }}
+                            transition={{ duration: 0.5, ease: KAASU_EASE }}
+                            className="h-full rounded-none bg-foreground"
+                            style={{ opacity: Math.max(0.35, pct / 100 + 0.25) }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        </BlurFade>
+      </div>
+
       {/* Accounts Overview */}
       <BlurFade delay={0.14}>
         <div className="space-y-3">
@@ -303,7 +497,7 @@ export default function HomeOverview({
             <div>
               <p className="cred-kicker">ACCOUNTS</p>
               <h2 className="mt-0.5 font-editorial text-lg font-bold leading-tight">
-                Linked Balances
+                Recorded accounts
               </h2>
             </div>
             <Button size="sm" variant="secondary" onClick={() => openAction('account')}>
@@ -416,7 +610,7 @@ export default function HomeOverview({
             <div className="overflow-hidden border border-border divide-y divide-divider bg-surface">
               <div className="flex flex-wrap items-center justify-between gap-2 bg-background px-4 py-2.5">
                 <span className="cred-kicker">
-                  TOTAL BILL DUE ({cardSummary.activeCardCount} CARD
+                  CARD OUTSTANDING ({cardSummary.activeCardCount} CARD
                   {cardSummary.activeCardCount === 1 ? '' : 'S'})
                 </span>
                 <MoneyDisplay
@@ -451,16 +645,16 @@ export default function HomeOverview({
                             </span>
                           )}
                           {dueInfo && duePaise > 0 && (
-                            <Badge variant={dueInfo.daysUntilDue <= 5 ? 'danger' : 'mono'}>
+                            <Badge variant={'mono'}>
                               {dueInfo.daysUntilDue === 0
-                                ? 'DUE TODAY'
-                                : `DUE IN ${dueInfo.daysUntilDue}D`}
+                                ? 'USUAL DATE TODAY'
+                                : `USUAL DATE IN ${dueInfo.daysUntilDue}D`}
                             </Badge>
                           )}
                         </div>
                         <p className="font-mono text-[10.5px] uppercase tracking-[0.12em] text-foreground-muted mt-0.5">
                           {card.institution || 'Credit card'}
-                          {duePaise === 0 ? ' · All clear' : ' · Bill due'}
+                          {duePaise === 0 ? ' · No recorded outstanding' : ' · Outstanding'}
                         </p>
                       </div>
                     </Link>
@@ -475,7 +669,7 @@ export default function HomeOverview({
                         variant={duePaise > 0 ? 'primary' : 'outline'}
                         onClick={() => openAction('card_bill', { cardId: card.id })}
                       >
-                        Pay Bill
+                        Record payment
                       </Button>
                     </div>
                   </div>
@@ -642,103 +836,6 @@ export default function HomeOverview({
                       </div>
                     </Link>
                   ))}
-                </div>
-              )}
-            </CardContent>
-          </Card>
-        </BlurFade>
-      </div>
-
-      {/* Bottom Split: Recent Transactions + Expense Breakdown */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        <BlurFade delay={0.16} className="lg:col-span-8">
-          <Card>
-            <CardHeader>
-              <CardTitle>Recent Transactions</CardTitle>
-              <Link
-                href="/activity"
-                className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
-              >
-                View all <ArrowRight className="h-3.5 w-3.5" />
-              </Link>
-            </CardHeader>
-            {data.recentTransactions.length === 0 ? (
-              <CardContent>
-                <EmptyState
-                  code="No Activity"
-                  title="No transactions yet"
-                  description="Record your first expense, income, or transfer to populate your feed."
-                  action={
-                    <Button size="sm" onClick={() => openAction('expense')}>
-                      Record Transaction
-                    </Button>
-                  }
-                />
-              </CardContent>
-            ) : (
-              <div className="divide-y divide-divider">
-                {data.recentTransactions.map((tx) => (
-                  <TransactionRow key={tx.id} tx={tx} />
-                ))}
-              </div>
-            )}
-          </Card>
-        </BlurFade>
-
-        <BlurFade delay={0.18} className="lg:col-span-4">
-          <Card className="h-full">
-            <CardHeader>
-              <div>
-                <CardTitle>Expense Breakdown</CardTitle>
-                <p className="text-xs text-foreground-muted mt-0.5">This month</p>
-              </div>
-              <Link href="/insights" className="text-xs font-medium text-primary hover:underline">
-                Details
-              </Link>
-            </CardHeader>
-            <CardContent>
-              {data.monthlySpendingByCategory.length === 0 ? (
-                <p className="py-8 text-center text-xs text-foreground-muted">
-                  No expenses recorded this month.
-                </p>
-              ) : (
-                <div className="space-y-4">
-                  {data.monthlySpendingByCategory.slice(0, 6).map((cat) => {
-                    const pct =
-                      data.currentMonthExpensePaise > 0
-                        ? Math.min(
-                            100,
-                            Math.round((cat.totalPaise / data.currentMonthExpensePaise) * 100),
-                          )
-                        : 0;
-                    return (
-                      <div key={cat.categoryId} className="space-y-1.5">
-                        <div className="flex items-center justify-between text-xs gap-2">
-                          <span className="font-medium text-foreground truncate">
-                            {cat.categoryName}
-                          </span>
-                          <span className="shrink-0 flex items-center gap-2">
-                            <MoneyDisplay
-                              paise={cat.totalPaise}
-                              className="text-xs font-semibold"
-                            />
-                            <span className="font-mono text-[10.5px] text-foreground-muted w-7 text-right">
-                              {pct}%
-                            </span>
-                          </span>
-                        </div>
-                        <div className="h-1.5 w-full overflow-hidden rounded-none bg-background border border-border">
-                          <motion.div
-                            initial={{ width: 0 }}
-                            animate={{ width: `${pct}%` }}
-                            transition={{ duration: 0.5, ease: KAASU_EASE }}
-                            className="h-full rounded-none bg-foreground"
-                            style={{ opacity: Math.max(0.35, pct / 100 + 0.25) }}
-                          />
-                        </div>
-                      </div>
-                    );
-                  })}
                 </div>
               )}
             </CardContent>

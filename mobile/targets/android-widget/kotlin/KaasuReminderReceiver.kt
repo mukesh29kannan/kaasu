@@ -157,9 +157,8 @@ object KaasuReminderScheduler {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val amountStr = KaasuFormatter.formatINRPaise(totalPaise, showDecimals = false)
-        val title = "Follow-up: $personName · $amountStr"
-        val body = "Unpaid for $daysUnpaid days — tap to send a friendly reminder."
+        val title = "Kaasu follow-up"
+        val body = "You have a recorded repayment to review in Kaasu."
 
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             Notification.Builder(context, KaasuReminderReceiver.CHANNEL_ID)
@@ -172,6 +171,7 @@ object KaasuReminderScheduler {
             .setSmallIcon(R.drawable.ic_kaasu_notification)
             .setContentTitle(title)
             .setContentText(body)
+            .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
             .build()

@@ -263,7 +263,7 @@ export default function InsightsPage() {
             </p>
           </div>
           <div className="p-4 sm:p-5">
-            <p className="editorial-eyebrow">Net Savings</p>
+            <p className="editorial-eyebrow">Income less expenses</p>
             <MoneyDisplay
               paise={data.totals.netSavingsPaise}
               tone="auto"
@@ -275,7 +275,7 @@ export default function InsightsPage() {
                 ? 'No income recorded'
                 : data.totals.netSavingsPaise < 0
                   ? 'Expenses exceed income'
-                  : `${savingsRatePct}% retention`}
+                  : `${savingsRatePct}% of income remaining after expenses`}
             </p>
           </div>
           <div className="p-4 sm:p-5">
@@ -293,7 +293,7 @@ export default function InsightsPage() {
         </div>
       </Card>
 
-      {/* Monthly budget & Net savings */}
+      {/* Monthly budget & Income less expenses */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         <Card>
           <CardHeader>
@@ -379,9 +379,9 @@ export default function InsightsPage() {
         <Card>
           <CardHeader>
             <div>
-              <CardTitle>Net savings</CardTitle>
+              <CardTitle>Income less expenses</CardTitle>
               <p className="text-xs text-foreground-muted mt-0.5">
-                {displayedMonths}-month retention
+                {displayedMonths}-month income less expenses
               </p>
             </div>
             <Badge variant={data.totals.netSavingsPaise >= 0 ? 'success' : 'danger'}>
@@ -416,7 +416,7 @@ export default function InsightsPage() {
                   ? 'NO INCOME'
                   : data.totals.netSavingsPaise < 0
                     ? 'DEFICIT'
-                    : 'SAVED'
+                    : 'DIFFERENCE'
               }
             />
           </CardContent>
@@ -424,12 +424,12 @@ export default function InsightsPage() {
       </div>
 
       {/* Month-over-Month & Cashflow Forecast */}
-      {data.monthOverMonth && data.cashflowForecast && (
+      {data.monthOverMonth && data.cashCommitments && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
           <Card>
             <CardHeader>
               <div>
-                <CardTitle>Month-over-Month</CardTitle>
+                <CardTitle>Recorded monthly comparison</CardTitle>
                 <p className="text-xs text-foreground-muted mt-0.5">
                   {data.monthOverMonth.currentMonthLabel} vs{' '}
                   {data.monthOverMonth.previousMonthLabel}
@@ -527,90 +527,81 @@ export default function InsightsPage() {
           <Card>
             <CardHeader>
               <div>
-                <CardTitle>Cashflow Forecast</CardTitle>
-                <p className="text-xs text-foreground-muted mt-0.5">
-                  Day {data.cashflowForecast.daysElapsed} of {data.cashflowForecast.daysInMonth} ·{' '}
-                  {data.cashflowForecast.daysRemaining}d remaining
+                <CardTitle>Cash after recorded commitments</CardTitle>
+                <p className="text-xs text-foreground-muted">
+                  Through this month, including past-due dates
                 </p>
               </div>
-              <Badge
-                variant={
-                  data.cashflowForecast.projectedMonthEndBalancePaise < 0 ? 'danger' : 'success'
-                }
-              >
-                {data.cashflowForecast.projectedMonthEndBalancePaise < 0
-                  ? 'Projected Deficit'
-                  : 'On Track'}
-              </Badge>
             </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="flex items-end justify-between gap-3">
-                <div>
-                  <p className="editorial-eyebrow">Projected Month-End Liquid</p>
-                  <MoneyDisplay
-                    paise={data.cashflowForecast.projectedMonthEndBalancePaise}
-                    tone={
-                      data.cashflowForecast.projectedMonthEndBalancePaise < 0 ? 'expense' : 'income'
-                    }
-                    className="mt-1 block text-2xl font-semibold"
-                  />
-                </div>
-                <div className="text-right">
-                  <p className="editorial-eyebrow">Avg Daily Burn</p>
-                  <MoneyDisplay
-                    paise={data.cashflowForecast.averageDailySpendPaise}
-                    className="mt-1 block text-sm font-semibold"
-                  />
-                </div>
+            <CardContent className="space-y-3">
+              <MoneyDisplay
+                paise={data.cashCommitments.afterRecordedPaise}
+                className="text-2xl font-semibold"
+                tone="auto"
+              />
+              <div className="divide-y divide-divider text-sm">
+                {(
+                  [
+                    ['Recorded cash', data.cashCommitments.cashPaise],
+                    ['Card statements', data.cashCommitments.cardStatementsPaise],
+                    ['Installments', data.cashCommitments.installmentsPaise],
+                    ['Dated personal repayments', data.cashCommitments.personalRepaymentsPaise],
+                  ] as const
+                ).map(([label, paise]) => (
+                  <div key={label} className="flex justify-between gap-3 py-2">
+                    <span>{label}</span>
+                    <MoneyDisplay paise={paise} />
+                  </div>
+                ))}
               </div>
-
-              <div className="h-1.5 w-full overflow-hidden bg-background border border-border">
-                <div
-                  className="h-full bg-foreground"
-                  style={{
-                    width: `${Math.min(100, Math.round((data.cashflowForecast.daysElapsed / Math.max(1, data.cashflowForecast.daysInMonth)) * 100))}%`,
-                  }}
-                />
-              </div>
-
-              <div className="grid grid-cols-3 gap-2.5 text-xs">
-                <div className="border border-border bg-background-secondary/45 p-2.5">
-                  <p className="font-mono text-[9.5px] uppercase tracking-[0.12em] text-foreground-muted">
-                    Est. Rest Spend
-                  </p>
-                  <MoneyDisplay
-                    paise={data.cashflowForecast.projectedRemainingSpendPaise}
-                    className="mt-1 block text-xs font-semibold"
-                  />
-                </div>
-                <div className="border border-border bg-background-secondary/45 p-2.5">
-                  <p className="font-mono text-[9.5px] uppercase tracking-[0.12em] text-foreground-muted">
-                    EMIs Due
-                  </p>
-                  <MoneyDisplay
-                    paise={data.cashflowForecast.upcomingEmisThisMonthPaise}
-                    tone={
-                      data.cashflowForecast.upcomingEmisThisMonthPaise > 0 ? 'warning' : 'muted'
-                    }
-                    className="mt-1 block text-xs font-semibold"
-                  />
-                </div>
-                <div className="border border-border bg-background-secondary/45 p-2.5">
-                  <p className="font-mono text-[9.5px] uppercase tracking-[0.12em] text-foreground-muted">
-                    Card Dues
-                  </p>
-                  <MoneyDisplay
-                    paise={data.cashflowForecast.cardBillDuePaise}
-                    tone={data.cashflowForecast.cardBillDuePaise > 0 ? 'warning' : 'muted'}
-                    className="mt-1 block text-xs font-semibold"
-                  />
-                </div>
-              </div>
+              {data.cashCommitments.cardsToVerify > 0 && (
+                <p className="text-sm text-warning">
+                  {data.cashCommitments.cardsToVerify} card statement(s) missing or changed. Verify
+                  before making plans.
+                </p>
+              )}
+              <p className="text-xs text-foreground-muted">
+                Not a prediction or spendable amount. Future spending, income, unrecorded bills and
+                undated debts are not included.
+              </p>
+              <Button variant="outline" asChild>
+                <Link href="/commitments">Review commitments</Link>
+              </Button>
             </CardContent>
           </Card>
         </div>
       )}
 
+      {data.weeklyReview && (
+        <Card>
+          <CardHeader>
+            <div>
+              <CardTitle>Last 7 days</CardTitle>
+              <p className="text-xs text-foreground-muted">
+                {formatDateIN(data.weeklyReview.startDate)} –{' '}
+                {formatDateIN(data.weeklyReview.endDate)}
+              </p>
+            </div>
+            <Link href="/activity" className="text-xs underline">
+              Review activity
+            </Link>
+          </CardHeader>
+          <CardContent className="grid grid-cols-2 gap-3">
+            <div>
+              <p className="text-xs text-foreground-muted">Recorded income</p>
+              <MoneyDisplay paise={data.weeklyReview.incomePaise} />
+            </div>
+            <div>
+              <p className="text-xs text-foreground-muted">Recorded expenses</p>
+              <MoneyDisplay paise={data.weeklyReview.expensePaise} />
+            </div>
+            <p className="col-span-2 text-xs text-foreground-muted">
+              {data.weeklyReview.entryCount} ledger entries. Review any missing or incorrect
+              entries.
+            </p>
+          </CardContent>
+        </Card>
+      )}
       {/* Monthly Comparison Chart */}
       <Card>
         <CardHeader>

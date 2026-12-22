@@ -1,6 +1,7 @@
 import * as React from 'react';
 import {
   ActivityIndicator,
+  Alert,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -13,11 +14,7 @@ import { BookUser, X } from 'lucide-react-native';
 import { useApp } from '@/context/AppContext';
 import { apiFetch, createIdempotencyKey } from '@/lib/api';
 import { pickNativeContact } from '@/lib/contacts-picker';
-import {
-  isLikelyNetworkError,
-  readCachedJson,
-  writeCachedJson,
-} from '@/lib/offline-queue';
+import { isLikelyNetworkError, readCachedJson, writeCachedJson } from '@/lib/offline-queue';
 import { getAndroidSmsBridge } from '@/lib/widget-sync';
 import {
   formatPaise,
@@ -60,7 +57,11 @@ function PickerChips({
       >
         {label}
       </Text>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={{ gap: 8 }}
+      >
         {options.map((opt) => {
           const active = value === opt.id;
           return (
@@ -113,9 +114,12 @@ export function QuickActionModals() {
   const [obligations, setObligations] = React.useState<ObligationDTO[]>([]);
   const [loadingLookups, setLoadingLookups] = React.useState(false);
   const [submitting, setSubmitting] = React.useState(false);
+  const [duplicateReview, setDuplicateReview] = React.useState<string | null>(null);
 
   // Transaction state
-  const [txTab, setTxTab] = React.useState<'expense' | 'income' | 'transfer' | 'adjustment'>('expense');
+  const [txTab, setTxTab] = React.useState<'expense' | 'income' | 'transfer' | 'adjustment'>(
+    'expense',
+  );
   const [amount, setAmount] = React.useState('');
   const [desc, setDesc] = React.useState('');
   const [date, setDate] = React.useState(() => toISODateIST());
@@ -159,6 +163,7 @@ export function QuickActionModals() {
 
   React.useEffect(() => {
     if (!activeModal) return;
+    setDuplicateReview(null);
     setAmount(modalSelection.amount ?? '');
     setDesc(modalSelection.description ?? '');
     setNotes(modalSelection.notes ?? '');
@@ -319,8 +324,8 @@ export function QuickActionModals() {
   }, [activeModal, modalSelection, isTxModal, showToast]);
 
   const submitTransaction = async () => {
-    if (!amount.trim() || !desc.trim() || !accountId) {
-      showToast('Enter amount, description, and account', 'danger');
+    if (!amount.trim() || !accountId) {
+      showToast('Enter amount and account', 'danger');
       return;
     }
     const idempotencyKey = createIdempotencyKey();
@@ -331,11 +336,42 @@ export function QuickActionModals() {
       accountId,
       toAccountId: txTab === 'transfer' ? toAccountId || null : null,
       categoryId: txTab === 'expense' || txTab === 'income' ? categoryId || null : null,
-      description: desc.trim(),
+      description:
+        desc.trim() ||
+        {
+          expense: 'Expense',
+          income: 'Income',
+          transfer: 'Transfer',
+          adjustment: 'Balance correction',
+        }[txTab],
       notes: notes.trim(),
     });
     setSubmitting(true);
+    let attemptedWrite = false;
     try {
+      if (modalSelection.importedSms && (txTab === 'expense' || txTab === 'income')) {
+        const review = JSON.stringify({
+          type: txTab,
+          accountId,
+          amountRupees: amount.trim(),
+          date: date.trim() || toISODateIST(),
+        });
+        if (duplicateReview !== review) {
+          const result = await apiFetch<{ possibleDuplicate: boolean }>(
+            '/api/transactions/possible-duplicate',
+            { method: 'POST', body: review },
+          );
+          if (result.possibleDuplicate) {
+            Alert.alert(
+              'Possible duplicate',
+              'A transaction with this amount, account, type and date is already recorded. Check Activity, or press Save again only if it is a different transaction.',
+              [{ text: 'OK', onPress: () => setDuplicateReview(review) }],
+            );
+            return;
+          }
+        }
+      }
+      attemptedWrite = true;
       await apiFetch('/api/transactions', {
         method: 'POST',
         idempotencyKey,
@@ -361,14 +397,23 @@ export function QuickActionModals() {
       closeModal();
     } catch (err) {
       if (isLikelyNetworkError(err)) {
+        if (!attemptedWrite) {
+          showToast('Connect to check this SMS for duplicates before saving.', 'danger');
+          return;
+        }
         const tag = txTab.charAt(0).toUpperCase() + txTab.slice(1);
-        await enqueueOfflineAction({
-          path: '/api/transactions',
-          method: 'POST',
-          body,
-          idempotencyKey,
-          label: `${tag} · ₹${amount.trim()} · ${desc.trim()}`,
-        });
+        try {
+          await enqueueOfflineAction({
+            path: '/api/transactions',
+            method: 'POST',
+            body,
+            idempotencyKey,
+            label: `${tag} · ₹${amount.trim()} · ${desc.trim()}`,
+          });
+        } catch {
+          showToast('Could not save locally. Keep this entry and retry when connected.', 'danger');
+          return;
+        }
         if (modalSelection.smsAlertId) {
           try {
             getAndroidSmsBridge()?.dismissAlert(modalSelection.smsAlertId);
@@ -452,13 +497,18 @@ export function QuickActionModals() {
       closeModal();
     } catch (err) {
       if (isLikelyNetworkError(err)) {
-        await enqueueOfflineAction({
-          path: '/api/transactions',
-          method: 'POST',
-          body,
-          idempotencyKey,
-          label: `Card Bill · ₹${amount.trim()} · ${card.name}`,
-        });
+        try {
+          await enqueueOfflineAction({
+            path: '/api/transactions',
+            method: 'POST',
+            body,
+            idempotencyKey,
+            label: `Card Bill · ₹${amount.trim()} · ${card.name}`,
+          });
+        } catch {
+          showToast('Could not save locally. Keep this entry and retry when connected.', 'danger');
+          return;
+        }
         showToast('Saved offline — will sync automatically');
         closeModal();
         return;
@@ -493,19 +543,16 @@ export function QuickActionModals() {
     const isEdit = activeModal === 'edit_person' && Boolean(modalSelection.editPerson?.id);
     setSubmitting(true);
     try {
-      await apiFetch(
-        isEdit ? `/api/people/${modalSelection.editPerson!.id}` : '/api/people',
-        {
-          method: isEdit ? 'PATCH' : 'POST',
-          body: JSON.stringify({
-            name: personName.trim(),
-            phone: personPhone.trim(),
-            email: personEmail.trim(),
-            description: personDesc.trim(),
-            notes: notes.trim(),
-          }),
-        },
-      );
+      await apiFetch(isEdit ? `/api/people/${modalSelection.editPerson!.id}` : '/api/people', {
+        method: isEdit ? 'PATCH' : 'POST',
+        body: JSON.stringify({
+          name: personName.trim(),
+          phone: personPhone.trim(),
+          email: personEmail.trim(),
+          description: personDesc.trim(),
+          notes: notes.trim(),
+        }),
+      });
       showToast(isEdit ? 'Person details updated' : 'Person added to ledger');
       triggerRefresh();
       closeModal();
@@ -538,7 +585,8 @@ export function QuickActionModals() {
       expectedRepaymentDate: expectedDue.trim() || null,
       notes: notes.trim(),
     });
-    const personLabel = people.find((p) => p.person.id === selectedPersonId)?.person.name ?? 'Person';
+    const personLabel =
+      people.find((p) => p.person.id === selectedPersonId)?.person.name ?? 'Person';
     setSubmitting(true);
     try {
       await apiFetch(path, {
@@ -551,13 +599,18 @@ export function QuickActionModals() {
       closeModal();
     } catch (err) {
       if (isLikelyNetworkError(err)) {
-        await enqueueOfflineAction({
-          path,
-          method: 'POST',
-          body,
-          idempotencyKey,
-          label: `${direction === 'lent' ? 'Lent' : 'Borrowed'} · ₹${amount.trim()} · ${personLabel}`,
-        });
+        try {
+          await enqueueOfflineAction({
+            path,
+            method: 'POST',
+            body,
+            idempotencyKey,
+            label: `${direction === 'lent' ? 'Lent' : 'Borrowed'} · ₹${amount.trim()} · ${personLabel}`,
+          });
+        } catch {
+          showToast('Could not save locally. Keep this entry and retry when connected.', 'danger');
+          return;
+        }
         showToast('Saved offline — will sync automatically');
         closeModal();
         return;
@@ -594,13 +647,18 @@ export function QuickActionModals() {
       closeModal();
     } catch (err) {
       if (isLikelyNetworkError(err)) {
-        await enqueueOfflineAction({
-          path: '/api/repayments',
-          method: 'POST',
-          body,
-          idempotencyKey,
-          label: `Repayment · ₹${amount.trim()} · ${ob.personName ?? 'Person'}`,
-        });
+        try {
+          await enqueueOfflineAction({
+            path: '/api/repayments',
+            method: 'POST',
+            body,
+            idempotencyKey,
+            label: `Repayment · ₹${amount.trim()} · ${ob.personName ?? 'Person'}`,
+          });
+        } catch {
+          showToast('Could not save locally. Keep this entry and retry when connected.', 'danger');
+          return;
+        }
         showToast('Saved offline — will sync automatically');
         closeModal();
         return;
@@ -648,7 +706,9 @@ export function QuickActionModals() {
   const creditCards = accounts.filter((a) => a.type === 'credit_card');
   const liquidAccounts = accounts.filter((a) => a.type !== 'credit_card');
   const activeCard = creditCards.find((c) => c.id === selectedCardId) || creditCards[0] || null;
-  const activeCardDue = activeCard ? getCreditCardOutstandingPaise(activeCard.currentBalancePaise) : 0;
+  const activeCardDue = activeCard
+    ? getCreditCardOutstandingPaise(activeCard.currentBalancePaise)
+    : 0;
   const activeOb = obligations.find((o) => o.id === selectedObId) || obligations[0] || null;
   const filteredCats = categories.filter(
     (c) => c.kind === (txTab === 'income' ? 'income' : 'expense'),
@@ -822,13 +882,21 @@ export function QuickActionModals() {
                 {(txTab === 'expense' || txTab === 'income') && filteredCats.length > 0 && (
                   <PickerChips
                     label="Category"
-                    options={[{ id: '', label: 'Uncategorized' }, ...filteredCats.map((c) => ({ id: c.id, label: c.name }))]}
+                    options={[
+                      { id: '', label: 'Uncategorized' },
+                      ...filteredCats.map((c) => ({ id: c.id, label: c.name })),
+                    ]}
                     value={categoryId}
                     onChange={setCategoryId}
                   />
                 )}
 
-                <CredInput label="Notes" placeholder="Optional note..." value={notes} onChangeText={setNotes} />
+                <CredInput
+                  label="Notes"
+                  placeholder="Optional note..."
+                  value={notes}
+                  onChangeText={setNotes}
+                />
 
                 <NeoPopButton
                   title={`Save ${txTab}`}
@@ -838,22 +906,72 @@ export function QuickActionModals() {
               </>
             ) : activeModal === 'credit_card' ? (
               <>
-                <CredInput label="Card Name" requiredMark placeholder="HDFC Millennia" value={accName} onChangeText={setAccName} />
-                <CredInput label="Bank / Issuer" placeholder="HDFC Bank / SBI / ICICI" value={accInst} onChangeText={setAccInst} />
-                <CredInput label="Credit Limit (₹)" monoTag="INR" keyboardType="decimal-pad" placeholder="200000" value={cardLimit} onChangeText={setCardLimit} />
-                <CredInput label="Current Unpaid Bill (₹)" monoTag="INR" keyboardType="decimal-pad" placeholder="0" value={accOpening} onChangeText={setAccOpening} />
+                <CredInput
+                  label="Card Name"
+                  requiredMark
+                  placeholder="HDFC Millennia"
+                  value={accName}
+                  onChangeText={setAccName}
+                />
+                <CredInput
+                  label="Bank / Issuer"
+                  placeholder="HDFC Bank / SBI / ICICI"
+                  value={accInst}
+                  onChangeText={setAccInst}
+                />
+                <CredInput
+                  label="Credit Limit (₹)"
+                  monoTag="INR"
+                  keyboardType="decimal-pad"
+                  placeholder="200000"
+                  value={cardLimit}
+                  onChangeText={setCardLimit}
+                />
+                <CredInput
+                  label="Current Unpaid Bill (₹)"
+                  monoTag="INR"
+                  keyboardType="decimal-pad"
+                  placeholder="0"
+                  value={accOpening}
+                  onChangeText={setAccOpening}
+                />
                 <View style={{ flexDirection: 'row', gap: 10 }}>
                   <View style={{ flex: 1 }}>
-                    <CredInput label="Last 4" keyboardType="number-pad" maxLength={4} placeholder="4821" value={accLast4} onChangeText={setAccLast4} />
+                    <CredInput
+                      label="Last 4"
+                      keyboardType="number-pad"
+                      maxLength={4}
+                      placeholder="4821"
+                      value={accLast4}
+                      onChangeText={setAccLast4}
+                    />
                   </View>
                   <View style={{ flex: 1 }}>
-                    <CredInput label="Stmt Day" keyboardType="number-pad" maxLength={2} placeholder="15" value={cardBillingDay} onChangeText={setCardBillingDay} />
+                    <CredInput
+                      label="Stmt Day"
+                      keyboardType="number-pad"
+                      maxLength={2}
+                      placeholder="15"
+                      value={cardBillingDay}
+                      onChangeText={setCardBillingDay}
+                    />
                   </View>
                   <View style={{ flex: 1 }}>
-                    <CredInput label="Due Day" keyboardType="number-pad" maxLength={2} placeholder="5" value={cardDueDay} onChangeText={setCardDueDay} />
+                    <CredInput
+                      label="Due Day"
+                      keyboardType="number-pad"
+                      maxLength={2}
+                      placeholder="5"
+                      value={cardDueDay}
+                      onChangeText={setCardDueDay}
+                    />
                   </View>
                 </View>
-                <NeoPopButton title="Add Credit Card" onPress={() => submitAccount(true)} loading={submitting} />
+                <NeoPopButton
+                  title="Add Credit Card"
+                  onPress={() => submitAccount(true)}
+                  loading={submitting}
+                />
               </>
             ) : activeModal === 'card_bill' ? (
               creditCards.length === 0 ? (
@@ -887,7 +1005,7 @@ export function QuickActionModals() {
                       }}
                     >
                       <View>
-                        <Kicker>OUTSTANDING BILL</Kicker>
+                        <Kicker>CURRENT OUTSTANDING</Kicker>
                         <Text
                           style={{
                             fontFamily: FONTS.monoBold,
@@ -901,7 +1019,7 @@ export function QuickActionModals() {
                       </View>
                       {activeCardDue > 0 && (
                         <NeoPopButton
-                          title="Pay Full Due"
+                          title="Use outstanding amount"
                           variant="secondary"
                           size="sm"
                           onPress={() => setAmount(paiseToRupeeString(activeCardDue))}
@@ -918,7 +1036,12 @@ export function QuickActionModals() {
                     value={amount}
                     onChangeText={setAmount}
                   />
-                  <CredInput label="Payment Date (YYYY-MM-DD)" monoTag="IST" value={date} onChangeText={setDate} />
+                  <CredInput
+                    label="Payment Date (YYYY-MM-DD)"
+                    monoTag="IST"
+                    value={date}
+                    onChangeText={setDate}
+                  />
                   <PickerChips
                     label="Pay From Bank / UPI"
                     options={liquidAccounts.map((a) => ({
@@ -928,13 +1051,28 @@ export function QuickActionModals() {
                     value={accountId}
                     onChange={setAccountId}
                   />
-                  <CredInput label="Notes" placeholder="IMPS / UPI reference" value={notes} onChangeText={setNotes} />
-                  <NeoPopButton title="Pay Bill" onPress={submitCardBill} loading={submitting} />
+                  <CredInput
+                    label="Notes"
+                    placeholder="IMPS / UPI reference"
+                    value={notes}
+                    onChangeText={setNotes}
+                  />
+                  <NeoPopButton
+                    title="Record payment"
+                    onPress={submitCardBill}
+                    loading={submitting}
+                  />
                 </>
               )
             ) : activeModal === 'account' ? (
               <>
-                <CredInput label="Account Name" requiredMark placeholder="HDFC Savings" value={accName} onChangeText={setAccName} />
+                <CredInput
+                  label="Account Name"
+                  requiredMark
+                  placeholder="HDFC Savings"
+                  value={accName}
+                  onChangeText={setAccName}
+                />
                 <PickerChips
                   label="Account Type"
                   options={[
@@ -948,10 +1086,32 @@ export function QuickActionModals() {
                   value={accType}
                   onChange={(v) => setAccType(v as AccountType)}
                 />
-                <CredInput label="Opening Balance (₹)" monoTag="INR" keyboardType="decimal-pad" value={accOpening} onChangeText={setAccOpening} />
-                <CredInput label="Institution" placeholder="HDFC / SBI / GPay" value={accInst} onChangeText={setAccInst} />
-                <CredInput label="Last 4 Digits" keyboardType="number-pad" maxLength={4} placeholder="4821" value={accLast4} onChangeText={setAccLast4} />
-                <NeoPopButton title="Create Account" onPress={() => submitAccount(false)} loading={submitting} />
+                <CredInput
+                  label="Opening Balance (₹)"
+                  monoTag="INR"
+                  keyboardType="decimal-pad"
+                  value={accOpening}
+                  onChangeText={setAccOpening}
+                />
+                <CredInput
+                  label="Institution"
+                  placeholder="HDFC / SBI / GPay"
+                  value={accInst}
+                  onChangeText={setAccInst}
+                />
+                <CredInput
+                  label="Last 4 Digits"
+                  keyboardType="number-pad"
+                  maxLength={4}
+                  placeholder="4821"
+                  value={accLast4}
+                  onChangeText={setAccLast4}
+                />
+                <NeoPopButton
+                  title="Create Account"
+                  onPress={() => submitAccount(false)}
+                  loading={submitting}
+                />
               </>
             ) : activeModal === 'person' || activeModal === 'edit_person' ? (
               <>
@@ -963,11 +1123,39 @@ export function QuickActionModals() {
                   onPress={() => void handlePickFromContacts()}
                   icon={<BookUser size={15} color={colors.ink} />}
                 />
-                <CredInput label="Person Name" requiredMark placeholder="Arjun" value={personName} onChangeText={setPersonName} />
-                <CredInput label="Phone (WhatsApp / SMS)" keyboardType="phone-pad" placeholder="+91 98765 43210" value={personPhone} onChangeText={setPersonPhone} />
-                <CredInput label="Email" keyboardType="email-address" placeholder="arjun@example.com" value={personEmail} onChangeText={setPersonEmail} />
-                <CredInput label="Relationship / Context" placeholder="Friend / Colleague / Family" value={personDesc} onChangeText={setPersonDesc} />
-                <CredInput label="Notes" placeholder="Optional note..." value={notes} onChangeText={setNotes} />
+                <CredInput
+                  label="Person Name"
+                  requiredMark
+                  placeholder="Arjun"
+                  value={personName}
+                  onChangeText={setPersonName}
+                />
+                <CredInput
+                  label="Phone (WhatsApp / SMS)"
+                  keyboardType="phone-pad"
+                  placeholder="+91 98765 43210"
+                  value={personPhone}
+                  onChangeText={setPersonPhone}
+                />
+                <CredInput
+                  label="Email"
+                  keyboardType="email-address"
+                  placeholder="arjun@example.com"
+                  value={personEmail}
+                  onChangeText={setPersonEmail}
+                />
+                <CredInput
+                  label="Relationship / Context"
+                  placeholder="Friend / Colleague / Family"
+                  value={personDesc}
+                  onChangeText={setPersonDesc}
+                />
+                <CredInput
+                  label="Notes"
+                  placeholder="Optional note..."
+                  value={notes}
+                  onChangeText={setNotes}
+                />
                 <NeoPopButton
                   title={activeModal === 'edit_person' ? 'Save Changes' : 'Add Person'}
                   onPress={submitPerson}
@@ -987,16 +1175,39 @@ export function QuickActionModals() {
                     value={selectedPersonId}
                     onChange={setSelectedPersonId}
                   />
-                  <CredInput label="Amount (₹)" monoTag="INR" requiredMark keyboardType="decimal-pad" placeholder="5000" value={amount} onChangeText={setAmount} />
+                  <CredInput
+                    label="Amount (₹)"
+                    monoTag="INR"
+                    requiredMark
+                    keyboardType="decimal-pad"
+                    placeholder="5000"
+                    value={amount}
+                    onChangeText={setAmount}
+                  />
                   <PickerChips
                     label="Account"
                     options={accounts.map((a) => ({ id: a.id, label: a.name }))}
                     value={accountId}
                     onChange={setAccountId}
                   />
-                  <CredInput label="Date (YYYY-MM-DD)" monoTag="IST" value={date} onChangeText={setDate} />
-                  <CredInput label="Expected Repayment Date (Optional)" placeholder="YYYY-MM-DD" value={expectedDue} onChangeText={setExpectedDue} />
-                  <CredInput label="Notes" placeholder={copy.placeholders.lendNotes} value={notes} onChangeText={setNotes} />
+                  <CredInput
+                    label="Date (YYYY-MM-DD)"
+                    monoTag="IST"
+                    value={date}
+                    onChangeText={setDate}
+                  />
+                  <CredInput
+                    label="Expected Repayment Date (Optional)"
+                    placeholder="YYYY-MM-DD"
+                    value={expectedDue}
+                    onChangeText={setExpectedDue}
+                  />
+                  <CredInput
+                    label="Notes"
+                    placeholder={copy.placeholders.lendNotes}
+                    value={notes}
+                    onChangeText={setNotes}
+                  />
                   <NeoPopButton
                     title={activeModal === 'lend' ? 'Record Lending' : 'Record Borrowing'}
                     onPress={() => submitObligation(activeModal === 'lend' ? 'lent' : 'borrowed')}
@@ -1028,32 +1239,86 @@ export function QuickActionModals() {
                       onPress={() => setAmount(paiseToRupeeString(activeOb.remainingAmountPaise))}
                     />
                   )}
-                  <CredInput label="Repayment Amount (₹)" monoTag="INR" requiredMark keyboardType="decimal-pad" placeholder="0.00" value={amount} onChangeText={setAmount} />
+                  <CredInput
+                    label="Repayment Amount (₹)"
+                    monoTag="INR"
+                    requiredMark
+                    keyboardType="decimal-pad"
+                    placeholder="0.00"
+                    value={amount}
+                    onChangeText={setAmount}
+                  />
                   <PickerChips
                     label="Account"
                     options={accounts.map((a) => ({ id: a.id, label: a.name }))}
                     value={accountId}
                     onChange={setAccountId}
                   />
-                  <CredInput label="Date (YYYY-MM-DD)" monoTag="IST" value={date} onChangeText={setDate} />
-                  <NeoPopButton title="Record Repayment" onPress={submitRepayment} loading={submitting} />
+                  <CredInput
+                    label="Date (YYYY-MM-DD)"
+                    monoTag="IST"
+                    value={date}
+                    onChangeText={setDate}
+                  />
+                  <NeoPopButton
+                    title="Record Repayment"
+                    onPress={submitRepayment}
+                    loading={submitting}
+                  />
                 </>
               )
             ) : activeModal === 'loan' ? (
               <>
-                <CredInput label="Lender" requiredMark placeholder="HDFC Bank" value={loanLender} onChangeText={setLoanLender} />
-                <CredInput label="Loan Name" requiredMark placeholder="Car Loan / MacBook EMI" value={loanName} onChangeText={setLoanName} />
-                <CredInput label="Principal Amount (₹)" monoTag="INR" requiredMark keyboardType="decimal-pad" placeholder="100000" value={loanPrincipal} onChangeText={setLoanPrincipal} />
+                <CredInput
+                  label="Lender"
+                  requiredMark
+                  placeholder="HDFC Bank"
+                  value={loanLender}
+                  onChangeText={setLoanLender}
+                />
+                <CredInput
+                  label="Loan Name"
+                  requiredMark
+                  placeholder="Car Loan / MacBook EMI"
+                  value={loanName}
+                  onChangeText={setLoanName}
+                />
+                <CredInput
+                  label="Principal Amount (₹)"
+                  monoTag="INR"
+                  requiredMark
+                  keyboardType="decimal-pad"
+                  placeholder="100000"
+                  value={loanPrincipal}
+                  onChangeText={setLoanPrincipal}
+                />
                 <View style={{ flexDirection: 'row', gap: 10 }}>
                   <View style={{ flex: 1 }}>
-                    <CredInput label="Rate % (Opt)" keyboardType="decimal-pad" placeholder="10.5" value={loanRate} onChangeText={setLoanRate} />
+                    <CredInput
+                      label="Rate % (Opt)"
+                      keyboardType="decimal-pad"
+                      placeholder="10.5"
+                      value={loanRate}
+                      onChangeText={setLoanRate}
+                    />
                   </View>
                   <View style={{ flex: 1 }}>
-                    <CredInput label="Tenure (Mo)" keyboardType="number-pad" placeholder="12" value={loanTenure} onChangeText={setLoanTenure} />
+                    <CredInput
+                      label="Tenure (Mo)"
+                      keyboardType="number-pad"
+                      placeholder="12"
+                      value={loanTenure}
+                      onChangeText={setLoanTenure}
+                    />
                   </View>
                 </View>
                 <CredInput label="Start Date (YYYY-MM-DD)" value={date} onChangeText={setDate} />
-                <CredInput label="First EMI Date (YYYY-MM-DD)" placeholder="2027-01-10" value={loanFirstEmi} onChangeText={setLoanFirstEmi} />
+                <CredInput
+                  label="First EMI Date (YYYY-MM-DD)"
+                  placeholder="2027-01-10"
+                  value={loanFirstEmi}
+                  onChangeText={setLoanFirstEmi}
+                />
                 <NeoPopButton title="Create Loan" onPress={submitLoan} loading={submitting} />
               </>
             ) : null}

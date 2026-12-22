@@ -12,6 +12,7 @@ import {
   View,
 } from 'react-native';
 import { useRouter } from 'expo-router';
+import Constants from 'expo-constants';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   ArrowLeft,
@@ -23,13 +24,7 @@ import {
   X,
 } from 'lucide-react-native';
 import { useApp } from '@/context/AppContext';
-import {
-  CredBadge,
-  CredCard,
-  EditorialHeading,
-  Kicker,
-  NeoPopButton,
-} from '@/components/CredUI';
+import { CredBadge, CredCard, EditorialHeading, Kicker, NeoPopButton } from '@/components/CredUI';
 import { apiFetch } from '@/lib/api';
 import { readCachedJson, writeCachedJson } from '@/lib/offline-queue';
 import { matchAccountFromSms, parseTransactionSms } from '@/lib/sms-parser';
@@ -57,6 +52,7 @@ export default function SmsAlertsScreen() {
   const { colors, refreshCounter, openModal, showToast } = useApp();
   const router = useRouter();
   const isAndroid = Platform.OS === 'android';
+  const autoDetectAvailable = isAndroid && Constants.expoConfig?.extra?.smsAutoDetect === true;
 
   const [accounts, setAccounts] = React.useState<AccountDTO[]>([]);
   const [autoDetectEnabled, setAutoDetectEnabled] = React.useState(false);
@@ -77,7 +73,7 @@ export default function SmsAlertsScreen() {
       }
       setAccounts(accList);
 
-      if (Platform.OS === 'android') {
+      if (autoDetectAvailable) {
         const bridge = getAndroidSmsBridge();
         if (bridge) {
           const active = accList
@@ -114,10 +110,7 @@ export default function SmsAlertsScreen() {
     if (Platform.OS !== 'android') return false;
     const perms: Array<
       (typeof PermissionsAndroid.PERMISSIONS)[keyof typeof PermissionsAndroid.PERMISSIONS]
-    > = [
-      PermissionsAndroid.PERMISSIONS.RECEIVE_SMS,
-      PermissionsAndroid.PERMISSIONS.READ_SMS,
-    ];
+    > = [PermissionsAndroid.PERMISSIONS.RECEIVE_SMS, PermissionsAndroid.PERMISSIONS.READ_SMS];
     if (typeof Platform.Version === 'number' && Platform.Version >= 33) {
       perms.push(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS);
     }
@@ -128,7 +121,7 @@ export default function SmsAlertsScreen() {
   }
 
   async function handleToggleAutoDetect(next: boolean) {
-    if (!isAndroid) return;
+    if (!autoDetectAvailable) return;
     const bridge = getAndroidSmsBridge();
     if (!bridge) {
       showToast('SMS bridge unavailable in this build', 'danger');
@@ -147,14 +140,12 @@ export default function SmsAlertsScreen() {
     bridge.setEnabled(next);
     setAutoDetectEnabled(next);
     showToast(
-      next
-        ? 'SMS Auto-Detect enabled — bank alerts will notify you'
-        : 'SMS Auto-Detect paused',
+      next ? 'SMS Auto-Detect enabled — bank alerts will notify you' : 'SMS Auto-Detect paused',
     );
   }
 
   async function handleScanInbox() {
-    if (!isAndroid) return;
+    if (!autoDetectAvailable) return;
     const bridge = getAndroidSmsBridge();
     if (!bridge) {
       showToast('SMS bridge unavailable in this build', 'danger');
@@ -193,6 +184,7 @@ export default function SmsAlertsScreen() {
       accountId: matched,
       notes: alert.notes,
       smsAlertId: isPending ? alert.id : undefined,
+      importedSms: true,
     });
   }
 
@@ -220,6 +212,7 @@ export default function SmsAlertsScreen() {
       description: liveParsed.description,
       accountId: liveMatchedAccount?.id,
       notes: liveParsed.notes,
+      importedSms: true,
     });
     setSmsInput('');
   }
@@ -266,9 +259,16 @@ export default function SmsAlertsScreen() {
           keyboardShouldPersistTaps="handled"
         >
           {/* Android Native Background SMS Auto-Detect */}
-          {isAndroid ? (
+          {autoDetectAvailable ? (
             <CredCard accentCorners style={{ padding: 16, gap: 14 }}>
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
+              <View
+                style={{
+                  flexDirection: 'row',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: 12,
+                }}
+              >
                 <View style={{ flex: 1 }}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                     <Bell size={14} color={autoDetectEnabled ? colors.income : colors.inkMuted} />
@@ -276,11 +276,26 @@ export default function SmsAlertsScreen() {
                       BACKGROUND SMS LISTENER
                     </Kicker>
                   </View>
-                  <Text style={{ fontFamily: FONTS.sansSemiBold, fontSize: 14.5, color: colors.ink, marginTop: 4 }}>
+                  <Text
+                    style={{
+                      fontFamily: FONTS.sansSemiBold,
+                      fontSize: 14.5,
+                      color: colors.ink,
+                      marginTop: 4,
+                    }}
+                  >
                     Auto-Detect Debit & Credit SMS
                   </Text>
-                  <Text style={{ fontFamily: FONTS.sansRegular, fontSize: 12, color: colors.inkMuted, marginTop: 2 }}>
-                    Reads incoming bank & UPI alerts on-device, matches your bank account, and sends a tap-to-log notification.
+                  <Text
+                    style={{
+                      fontFamily: FONTS.sansRegular,
+                      fontSize: 12,
+                      color: colors.inkMuted,
+                      marginTop: 2,
+                    }}
+                  >
+                    Reads incoming bank & UPI alerts on-device, matches your bank account, and sends
+                    a tap-to-log notification.
                   </Text>
                 </View>
                 <Switch
@@ -298,6 +313,14 @@ export default function SmsAlertsScreen() {
                 icon={<RefreshCw size={13} color={colors.ink} />}
               />
             </CredCard>
+          ) : isAndroid ? (
+            <CredCard style={{ padding: 16, gap: 8 }}>
+              <Kicker>PRIVATE SMS IMPORT</Kicker>
+              <Text style={{ color: colors.inkSecondary }}>
+                Paste an alert below. This build does not read your SMS inbox or monitor incoming
+                messages.
+              </Text>
+            </CredCard>
           ) : (
             /* iOS Shortcuts Automation Guide */
             <CredCard accentCorners style={{ padding: 16, gap: 10 }}>
@@ -308,10 +331,18 @@ export default function SmsAlertsScreen() {
               <Text style={{ fontFamily: FONTS.sansSemiBold, fontSize: 14, color: colors.ink }}>
                 Auto-trigger Kaasu when Bank SMS arrives
               </Text>
-              <Text style={{ fontFamily: FONTS.sansRegular, fontSize: 12.5, lineHeight: 18, color: colors.inkSecondary }}>
+              <Text
+                style={{
+                  fontFamily: FONTS.sansRegular,
+                  fontSize: 12.5,
+                  lineHeight: 18,
+                  color: colors.inkSecondary,
+                }}
+              >
                 iOS blocks apps from reading SMS directly, so use Apple Shortcuts:
                 {'\n'}1. Open Shortcuts → Automation → + → Message.
-                {'\n'}2. Set &ldquo;Message Contains&rdquo; to debited (and a second one for credited).
+                {'\n'}2. Set &ldquo;Message Contains&rdquo; to debited (and a second one for
+                credited).
                 {'\n'}3. Add action: Open URL → {IOS_SHORTCUT_URL_TEMPLATE}[Shortcut Input].
               </Text>
               <NeoPopButton
@@ -330,9 +361,15 @@ export default function SmsAlertsScreen() {
           )}
 
           {/* Android Pending Incoming Alerts */}
-          {isAndroid && pendingAlerts.length > 0 && (
+          {autoDetectAvailable && pendingAlerts.length > 0 && (
             <View style={{ gap: 8 }}>
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+              <View
+                style={{
+                  flexDirection: 'row',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                }}
+              >
                 <Kicker color={colors.warning}>DETECTED ALERTS ({pendingAlerts.length})</Kicker>
                 <Pressable
                   onPress={() => {
@@ -345,19 +382,45 @@ export default function SmsAlertsScreen() {
               </View>
               {pendingAlerts.map((alert) => (
                 <CredCard key={alert.id} style={{ padding: 14, gap: 10 }}>
-                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                  <View
+                    style={{
+                      flexDirection: 'row',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: 8,
+                    }}
+                  >
                     <View style={{ flex: 1 }}>
                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                         <CredBadge
                           label={alert.type === 'income' ? 'CREDITED' : 'DEBITED'}
                           tone={alert.type === 'income' ? 'success' : 'danger'}
                         />
-                        {alert.bankName && <Kicker>{alert.bankName}{alert.last4 ? ` ••${alert.last4}` : ''}</Kicker>}
+                        {alert.bankName && (
+                          <Kicker>
+                            {alert.bankName}
+                            {alert.last4 ? ` ••${alert.last4}` : ''}
+                          </Kicker>
+                        )}
                       </View>
-                      <Text style={{ fontFamily: FONTS.sansSemiBold, fontSize: 14.5, color: colors.ink, marginTop: 6 }}>
+                      <Text
+                        style={{
+                          fontFamily: FONTS.sansSemiBold,
+                          fontSize: 14.5,
+                          color: colors.ink,
+                          marginTop: 6,
+                        }}
+                      >
                         ₹{alert.amountRupees} · {alert.description}
                       </Text>
-                      <Text style={{ fontFamily: FONTS.monoMedium, fontSize: 10.5, color: colors.inkMuted, marginTop: 2 }}>
+                      <Text
+                        style={{
+                          fontFamily: FONTS.monoMedium,
+                          fontSize: 10.5,
+                          color: colors.inkMuted,
+                          marginTop: 2,
+                        }}
+                      >
                         {alert.matchedAccountName
                           ? `Matched: ${alert.matchedAccountName}`
                           : 'Bank not auto-matched — pick on review'}
@@ -378,12 +441,18 @@ export default function SmsAlertsScreen() {
           )}
 
           {/* Android Scanned Recent Inbox Alerts */}
-          {isAndroid && scannedAlerts.length > 0 && (
+          {autoDetectAvailable && scannedAlerts.length > 0 && (
             <View style={{ gap: 8 }}>
               <Kicker>RECENT INBOX MATCHES ({scannedAlerts.length})</Kicker>
               {scannedAlerts.slice(0, 15).map((alert) => (
                 <CredCard key={alert.id} style={{ padding: 14, gap: 8 }}>
-                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <View
+                    style={{
+                      flexDirection: 'row',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                    }}
+                  >
                     <CredBadge
                       label={alert.type === 'income' ? 'CREDITED' : 'DEBITED'}
                       tone={alert.type === 'income' ? 'success' : 'danger'}
@@ -392,10 +461,15 @@ export default function SmsAlertsScreen() {
                       ₹{alert.amountRupees}
                     </Text>
                   </View>
-                  <Text style={{ fontFamily: FONTS.sansSemiBold, fontSize: 13.5, color: colors.ink }}>
+                  <Text
+                    style={{ fontFamily: FONTS.sansSemiBold, fontSize: 13.5, color: colors.ink }}
+                  >
                     {alert.description}
                   </Text>
-                  <Text numberOfLines={2} style={{ fontFamily: FONTS.monoMedium, fontSize: 10.5, color: colors.inkMuted }}>
+                  <Text
+                    numberOfLines={2}
+                    style={{ fontFamily: FONTS.monoMedium, fontSize: 10.5, color: colors.inkMuted }}
+                  >
                     {alert.matchedAccountName
                       ? `Account: ${alert.matchedAccountName}`
                       : alert.bankName
@@ -449,7 +523,13 @@ export default function SmsAlertsScreen() {
                   gap: 6,
                 }}
               >
-                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                  }}
+                >
                   <CredBadge
                     label={liveParsed.type === 'income' ? 'CREDITED · INCOME' : 'DEBITED · EXPENSE'}
                     tone={liveParsed.type === 'income' ? 'success' : 'danger'}
@@ -461,7 +541,9 @@ export default function SmsAlertsScreen() {
                 <Text style={{ fontFamily: FONTS.sansSemiBold, fontSize: 13.5, color: colors.ink }}>
                   {liveParsed.description}
                 </Text>
-                <Text style={{ fontFamily: FONTS.monoMedium, fontSize: 10.5, color: colors.inkMuted }}>
+                <Text
+                  style={{ fontFamily: FONTS.monoMedium, fontSize: 10.5, color: colors.inkMuted }}
+                >
                   {liveMatchedAccount
                     ? `Matched Account: ${liveMatchedAccount.name}`
                     : liveParsed.bankName

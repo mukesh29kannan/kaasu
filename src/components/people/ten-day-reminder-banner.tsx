@@ -23,9 +23,8 @@ export function TenDayReminderBanner() {
   const [obligations, setObligations] = React.useState<ObligationDTO[]>(
     () => readCachedGet<ObligationDTO[]>('/api/lending') ?? [],
   );
-  const [lastRemindedMap, setLastRemindedMap] = React.useState<Record<string, number>>(() =>
-    readLastRemindedMap(),
-  );
+  const [lastRemindedMap, setLastRemindedMap] = React.useState<Record<string, number>>({});
+  const [remindersLoaded, setRemindersLoaded] = React.useState(false);
   const [remindTarget, setRemindTarget] = React.useState<PaymentReminderTarget | null>(null);
 
   React.useEffect(() => {
@@ -35,7 +34,14 @@ export function TenDayReminderBanner() {
         if (alive) setObligations(res);
       })
       .catch(() => {});
-    setLastRemindedMap(readLastRemindedMap());
+    void readLastRemindedMap()
+      .then((map) => {
+        if (alive) {
+          setLastRemindedMap(map);
+          setRemindersLoaded(true);
+        }
+      })
+      .catch(() => {});
     return () => {
       alive = false;
     };
@@ -46,13 +52,17 @@ export function TenDayReminderBanner() {
     [obligations, lastRemindedMap],
   );
 
-  const handleSnooze = (person: DueReminderPerson) => {
-    const next = markPersonReminded(person.personId);
-    setLastRemindedMap(next);
-    toast.success(`Snoozed ${person.personName}'s reminder for ${REMINDER_INTERVAL_DAYS} days`);
+  const handleSnooze = async (person: DueReminderPerson) => {
+    try {
+      const next = await markPersonReminded(person.personId);
+      setLastRemindedMap(next);
+      toast.success('Reminder snoozed for 10 days');
+    } catch {
+      toast.error('Unable to sync snooze. Try again.');
+    }
   };
 
-  if (dueList.length === 0) return null;
+  if (!remindersLoaded || dueList.length === 0) return null;
 
   return (
     <>
@@ -128,7 +138,9 @@ export function TenDayReminderBanner() {
         target={remindTarget}
         onClose={() => {
           setRemindTarget(null);
-          setLastRemindedMap(readLastRemindedMap());
+          void readLastRemindedMap()
+            .then(setLastRemindedMap)
+            .catch(() => {});
         }}
       />
     </>

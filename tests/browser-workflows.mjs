@@ -40,7 +40,7 @@ export async function runBrowserWorkflows({ browser, baseUrl, deliveredMail, eng
     await page.locator('#reg-name').fill('Mobile Artist'); await page.locator('#reg-email').fill(email);
     await page.locator('#reg-password').fill(password); await page.locator('#reg-confirm').fill(password);
     await page.getByRole('button', { name: 'Create Account', exact: true }).click(); await page.waitForURL('**/home');
-    await page.getByText('Available balance', { exact: true }).waitFor();
+    await page.getByText('Recorded cash balance', { exact: true }).waitFor();
     await audit('empty-home');
     const tree = page.locator('.grove-scene');
     const growth = async () => Number(await tree.getAttribute('data-target'));
@@ -168,7 +168,7 @@ export async function runBrowserWorkflows({ browser, baseUrl, deliveredMail, eng
       await recovery.setOffline(false); await recoveryPage.getByRole('button', { name: 'Try again', exact: true }).click();
       // Streaming overview HTML may temporarily include hidden content. Require one visible,
       // hydrated financial region after the reconnect, not an unscoped text match in hidden markup.
-      await recoveryPage.getByRole('region', { name: 'Account overview' }).getByText('Available balance', { exact: true }).waitFor();
+      await recoveryPage.getByRole('region', { name: 'Account overview' }).getByText('Recorded cash balance', { exact: true }).waitFor();
       await recoveryPage.waitForLoadState('networkidle');
       assert.equal(await recoveryPage.getByRole('region', { name: 'Account overview' }).count(), 1);
       await recoveryPage.goto(baseUrl + '/settings'); await recoveryPage.getByRole('button', { name: 'Revoke All Sessions' }).click(); await recoveryPage.getByRole('button', { name: 'Sign out everywhere', exact: true }).click(); await recoveryPage.waitForURL('**/login');

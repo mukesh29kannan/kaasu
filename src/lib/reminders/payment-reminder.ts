@@ -138,6 +138,7 @@ export function computeDueTenDayReminders(
   const byPerson = new Map<string, ObligationDTO[]>();
   for (const ob of obligations) {
     if (ob.direction !== 'lent' || ob.remainingAmountPaise <= 0) continue;
+    if (ob.expectedRepaymentDate && new Date(ob.expectedRepaymentDate).getTime() > nowMs) continue;
     const list = byPerson.get(ob.personId) ?? [];
     list.push(ob);
     byPerson.set(ob.personId, list);

@@ -121,9 +121,15 @@ export function BalanceTree({ paise }: { paise: number }) {
       wake(true);
     };
 
+    let resizeFrame = 0;
     const resize = new ResizeObserver(() => {
-      syncCanvasSize();
-      wake(true);
+      // Resize the backing buffer in a frame outside observer delivery.
+      // Safari/WebKit can otherwise report a ResizeObserver loop.
+      cancelAnimationFrame(resizeFrame);
+      resizeFrame = requestAnimationFrame(() => {
+        resizeFrame = 0;
+        if (!closed) wake(true);
+      });
     });
 
     const observer = new IntersectionObserver(([entry]) => {
@@ -158,6 +164,7 @@ export function BalanceTree({ paise }: { paise: number }) {
     return () => {
       closed = true;
       cancelAnimationFrame(frame);
+      cancelAnimationFrame(resizeFrame);
       redraw.current = () => {};
       document.removeEventListener('visibilitychange', onVisibility);
       media.removeEventListener('change', preference);

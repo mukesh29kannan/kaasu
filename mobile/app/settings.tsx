@@ -24,13 +24,7 @@ import {
   MoneyText,
   NeoPopButton,
 } from '@/components/CredUI';
-import {
-  apiFetch,
-  apiFetchText,
-  ApiError,
-  getApiBaseUrl,
-  setApiBaseUrl,
-} from '@/lib/api';
+import { apiFetch, apiFetchText, ApiError, getApiBaseUrl } from '@/lib/api';
 import { paiseToRupeeString, toISODateIST } from '@/lib/paise';
 import {
   getHideWidgetBalances,
@@ -67,7 +61,6 @@ export default function SettingsScreen() {
   const [exporting, setExporting] = React.useState<'csv' | 'json' | null>(null);
   const [name, setName] = React.useState('');
   const [budgetRupees, setBudgetRupees] = React.useState('');
-  const [serverUrl, setServerUrl] = React.useState(getApiBaseUrl());
   const [accounts, setAccounts] = React.useState<AccountDTO[]>([]);
   const [hideWidgetBalances, setHideWidgetBalancesState] = React.useState(false);
   const [syncingWidget, setSyncingWidget] = React.useState(false);
@@ -141,9 +134,6 @@ export default function SettingsScreen() {
       });
       updateUserName(updated.name);
       setShowPaise(updated.showPaise);
-      if (serverUrl.trim() && serverUrl.trim() !== getApiBaseUrl()) {
-        await setApiBaseUrl(serverUrl.trim());
-      }
       showToast('Settings saved');
       triggerRefresh();
     } catch (err) {
@@ -217,7 +207,10 @@ export default function SettingsScreen() {
               await apiFetch('/api/settings/revoke-sessions', { method: 'POST' });
               await signOut();
             } catch (err) {
-              showToast(err instanceof ApiError ? err.message : 'Failed to revoke sessions', 'danger');
+              showToast(
+                err instanceof ApiError ? err.message : 'Failed to revoke sessions',
+                'danger',
+              );
             }
           },
         },
@@ -275,12 +268,20 @@ export default function SettingsScreen() {
               onChangeText={setBudgetRupees}
               placeholder="e.g. 40000"
             />
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+            <View
+              style={{
+                flexDirection: 'row',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+              }}
+            >
               <View style={{ flex: 1, paddingRight: 12 }}>
                 <Text style={{ fontFamily: FONTS.sansSemiBold, fontSize: 14, color: colors.ink }}>
                   Show Paise (.00)
                 </Text>
-                <Text style={{ fontFamily: FONTS.sansRegular, fontSize: 12, color: colors.inkMuted }}>
+                <Text
+                  style={{ fontFamily: FONTS.sansRegular, fontSize: 12, color: colors.inkMuted }}
+                >
                   Display exact decimal paise across balances.
                 </Text>
               </View>
@@ -296,12 +297,20 @@ export default function SettingsScreen() {
           {/* Biometric Lock & Home Widgets */}
           <CredCard accentCorners style={{ padding: 16, gap: 14 }}>
             <Kicker>SECURITY & HOME WIDGETS</Kicker>
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+            <View
+              style={{
+                flexDirection: 'row',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+              }}
+            >
               <View style={{ flex: 1, paddingRight: 12 }}>
                 <Text style={{ fontFamily: FONTS.sansSemiBold, fontSize: 14, color: colors.ink }}>
                   {biometricLabel} Vault Lock
                 </Text>
-                <Text style={{ fontFamily: FONTS.sansRegular, fontSize: 12, color: colors.inkMuted }}>
+                <Text
+                  style={{ fontFamily: FONTS.sansRegular, fontSize: 12, color: colors.inkMuted }}
+                >
                   {biometricAvailable
                     ? `Require ${biometricLabel} when reopening Kaasu and shield balances in App Switcher.`
                     : `Set up ${biometricLabel} in ${Platform.OS === 'ios' ? 'iOS' : 'Android'} Settings to enable biometric lock.`}
@@ -327,7 +336,9 @@ export default function SettingsScreen() {
                 <Text style={{ fontFamily: FONTS.sansSemiBold, fontSize: 14, color: colors.ink }}>
                   Hide Widget Balances
                 </Text>
-                <Text style={{ fontFamily: FONTS.sansRegular, fontSize: 12, color: colors.inkMuted }}>
+                <Text
+                  style={{ fontFamily: FONTS.sansRegular, fontSize: 12, color: colors.inkMuted }}
+                >
                   Mask ₹ amounts on Home Screen & Lock Screen widgets as ₹••••••.
                 </Text>
               </View>
@@ -433,10 +444,18 @@ export default function SettingsScreen() {
                   gap: 8,
                 }}
               >
-                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                  }}
+                >
                   <View style={{ flex: 1 }}>
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                      <Text style={{ fontFamily: FONTS.sansSemiBold, fontSize: 14, color: colors.ink }}>
+                      <Text
+                        style={{ fontFamily: FONTS.sansSemiBold, fontSize: 14, color: colors.ink }}
+                      >
                         {acc.name}
                       </Text>
                       {acc.isDefault && <CredBadge label="DEFAULT" tone="default" />}
@@ -504,13 +523,17 @@ export default function SettingsScreen() {
           {/* API Endpoint */}
           <CredCard style={{ padding: 16, gap: 10 }}>
             <Kicker>CLOUD SYNC SERVER</Kicker>
-            <CredInput
-              label="Kaasu API URL"
-              value={serverUrl}
-              onChangeText={setServerUrl}
-              autoCapitalize="none"
-              autoCorrect={false}
-            />
+            <Text
+              style={{ fontFamily: FONTS.sansRegular, color: colors.inkSecondary, fontSize: 12 }}
+              selectable
+            >
+              {getApiBaseUrl()}
+            </Text>
+            <Text
+              style={{ fontFamily: FONTS.sansRegular, color: colors.inkSecondary, fontSize: 12 }}
+            >
+              The signed-in server cannot be changed. This protects your account credentials.
+            </Text>
           </CredCard>
 
           {/* Security & Sign Out */}

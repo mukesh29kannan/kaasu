@@ -20,9 +20,7 @@ export interface PaymentReminderTarget {
  */
 export function normalizeWhatsAppPhone(rawPhone?: string): string | null {
   if (!rawPhone) return null;
-  const trimmed = rawPhone
-    .replace(/[\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/g, '')
-    .trim();
+  const trimmed = rawPhone.replace(/[\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/g, '').trim();
   if (!trimmed) return null;
 
   const hasPlus = trimmed.startsWith('+');
@@ -134,6 +132,7 @@ export function computeDueTenDayReminders(
   const byPerson = new Map<string, ObligationDTO[]>();
   for (const ob of obligations) {
     if (ob.direction !== 'lent' || ob.remainingAmountPaise <= 0) continue;
+    if (ob.expectedRepaymentDate && new Date(ob.expectedRepaymentDate).getTime() > nowMs) continue;
     const list = byPerson.get(ob.personId) ?? [];
     list.push(ob);
     byPerson.set(ob.personId, list);
@@ -239,10 +238,7 @@ export async function openSmsReminder(message: string, phone?: string): Promise<
   return openWithFallback(url);
 }
 
-export async function shareReminderViaSystemSheet(
-  subject: string,
-  message: string,
-): Promise<void> {
+export async function shareReminderViaSystemSheet(subject: string, message: string): Promise<void> {
   await Share.share({
     title: subject,
     message,

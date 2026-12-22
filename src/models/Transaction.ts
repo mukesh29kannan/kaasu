@@ -16,6 +16,7 @@ export interface ITransaction extends Document {
   installmentId?: mongoose.Types.ObjectId | null;
   principalComponentPaise?: number | null;
   interestComponentPaise?: number | null;
+  importFingerprint?: string;
   description: string;
   notes?: string;
   isReversed: boolean;
@@ -107,6 +108,7 @@ const TransactionSchema = new Schema<ITransaction>(
       type: Number,
       default: null,
     },
+    importFingerprint: { type: String, maxlength: 64 },
     description: {
       type: String,
       required: true,
@@ -137,6 +139,7 @@ const TransactionSchema = new Schema<ITransaction>(
   { timestamps: true },
 );
 
+TransactionSchema.index({ userId: 1, importFingerprint: 1 }, { unique: true, partialFilterExpression: { importFingerprint: { $type: 'string' } } });
 TransactionSchema.index({ userId: 1, date: -1, createdAt: -1 });
 TransactionSchema.index({ userId: 1, type: 1, date: -1 });
 TransactionSchema.index({ userId: 1, categoryId: 1, date: -1 });

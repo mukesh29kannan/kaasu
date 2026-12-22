@@ -39,9 +39,11 @@ export function SmsImportDialog({
   const [notes, setNotes] = React.useState('');
   const [matchedBankHint, setMatchedBankHint] = React.useState<string | null>(null);
   const [submitting, setSubmitting] = React.useState(false);
+  const [duplicateReview, setDuplicateReview] = React.useState<string | null>(null);
 
   React.useEffect(() => {
     if (!open) return;
+    setDuplicateReview(null);
     setSmsText('');
     setTxType('expense');
     setAmountRupees('');
@@ -88,6 +90,22 @@ export function SmsImportDialog({
     }
     setSubmitting(true);
     try {
+      const review = JSON.stringify({
+        type: txType,
+        accountId,
+        amountRupees: amountRupees.trim(),
+        date: date.trim() || toISODateIST(new Date()),
+      });
+      if (duplicateReview !== review) {
+        const result = await apiFetch<{ possibleDuplicate: boolean }>(
+          '/api/transactions/possible-duplicate',
+          { method: 'POST', body: review },
+        );
+        if (result.possibleDuplicate) {
+          setDuplicateReview(review);
+          return;
+        }
+      }
       await apiFetch('/api/transactions', {
         method: 'POST',
         idempotencyKey: createIdempotencyKey(),
@@ -120,6 +138,15 @@ export function SmsImportDialog({
         subtitle="Paste a debit or credit SMS alert — Kaasu prefills amount, type, and matching bank account."
       >
         <form onSubmit={handleSubmit} className="space-y-4">
+          {duplicateReview && (
+            <div
+              role="alert"
+              className="border border-warning/50 p-3 text-sm text-foreground-secondary"
+            >
+              A recorded transaction has the same amount, account, type and date. Check Activity
+              first. Submit again only if this is a different transaction.
+            </div>
+          )}
           <div>
             <FieldLabel htmlFor="sms-raw-input">Paste Bank or UPI SMS</FieldLabel>
             <Textarea

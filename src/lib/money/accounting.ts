@@ -152,13 +152,13 @@ export function calculateAccountBalance(
 export function calculateTotalCashBalance(accounts: readonly AccountLike[]): number {
   return sumPaise(
     accounts
-      .filter((acc) => !acc.isArchived && acc.type !== 'credit_card')
+      .filter((acc) => !acc.isArchived && acc.type !== 'credit_card' && acc.type !== 'investment')
       .map((acc) => assertSafePaise(acc.currentBalancePaise, 'Account balance')),
   );
 }
 
 /**
- * Returns the outstanding bill due on a credit card (positive integer paise).
+ * Returns the current outstanding ledger balance on a credit card (positive integer paise).
  * Spending on a credit card drives currentBalancePaise negative; paying the bill drives it back toward 0.
  */
 export function getCreditCardOutstandingPaise(currentBalancePaise: number): number {
@@ -208,7 +208,8 @@ export function calculateCreditCardSummary(accounts: readonly AccountLike[]): Cr
   const cards = accounts.filter((acc) => !acc.isArchived && acc.type === 'credit_card');
   let totalOutstandingPaise = 0;
   let totalCreditLimitPaise = 0;
-  let hasAnyLimit = false;
+  let totalAvailableLimitPaise = 0;
+  let allLimitsKnown = cards.length > 0;
 
   for (const card of cards) {
     totalOutstandingPaise = addPaise(
@@ -216,8 +217,13 @@ export function calculateCreditCardSummary(accounts: readonly AccountLike[]): Cr
       getCreditCardOutstandingPaise(card.currentBalancePaise),
     );
     if (typeof card.creditLimitPaise === 'number' && card.creditLimitPaise > 0) {
-      hasAnyLimit = true;
       totalCreditLimitPaise = addPaise(totalCreditLimitPaise, card.creditLimitPaise);
+      totalAvailableLimitPaise = addPaise(
+        totalAvailableLimitPaise,
+        getCreditCardAvailableLimitPaise(card.creditLimitPaise, card.currentBalancePaise) ?? 0,
+      );
+    } else {
+      allLimitsKnown = false;
     }
   }
 
@@ -225,11 +231,9 @@ export function calculateCreditCardSummary(accounts: readonly AccountLike[]): Cr
     activeCardCount: cards.length,
     totalOutstandingPaise,
     totalCreditLimitPaise,
-    totalAvailableLimitPaise: hasAnyLimit
-      ? Math.max(0, subtractPaise(totalCreditLimitPaise, totalOutstandingPaise))
-      : null,
+    totalAvailableLimitPaise: allLimitsKnown ? totalAvailableLimitPaise : null,
     utilizationPercent:
-      hasAnyLimit && totalCreditLimitPaise > 0
+      allLimitsKnown && totalCreditLimitPaise > 0
         ? Math.round((totalOutstandingPaise / totalCreditLimitPaise) * 100)
         : null,
   };

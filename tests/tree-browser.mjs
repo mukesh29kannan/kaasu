@@ -29,7 +29,7 @@ export async function runTreeQA({baseUrl, baseline=false}) {
         const page=await ctx.newPage(); const errors=[]; page.on('pageerror',e=>errors.push(e.message));
         try {
           await page.goto(`${baseUrl}/login`); await page.locator('#login-email').fill('qa@kaasu.local'); await page.locator('#login-password').fill('KaasuPassword123'); await page.getByRole('button',{name:'Continue',exact:true}).click(); await page.waitForURL('**/home');
-          const tree=page.locator('.grove-scene'); await page.locator('canvas[data-motion="live"]').waitFor();
+          await page.getByRole('button',{name:'View tree'}).click(); const tree=page.locator('.grove-scene[data-renderer="canvas"]'); await page.locator('canvas[data-motion="live"]').waitFor();
           const initial=(await (await ctx.request.get(`${baseUrl}/api/dashboard`)).json()).data.totalAvailableBalancePaise;
           assert(close(Number(await tree.getAttribute('data-target')),target(initial)));
           for (const theme of ['light','dark']) {

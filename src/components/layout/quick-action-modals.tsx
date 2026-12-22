@@ -193,7 +193,14 @@ export function QuickActionModals() {
             type === 'expense' || type === 'income'
               ? String(form.get('categoryId') || '') || null
               : null,
-          description: String(form.get('description') || ''),
+          description:
+            String(form.get('description') || '').trim() ||
+            {
+              expense: 'Expense',
+              income: 'Income',
+              transfer: 'Transfer',
+              adjustment: 'Balance correction',
+            }[txTab],
           notes: String(form.get('notes') || ''),
         }),
       });
@@ -585,9 +592,7 @@ export function QuickActionModals() {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div>
-                <FieldLabel htmlFor="qa-desc" requiredMark>
-                  Description
-                </FieldLabel>
+                <FieldLabel htmlFor="qa-desc">Description</FieldLabel>
                 <Input
                   id="qa-desc"
                   name="description"
@@ -600,7 +605,6 @@ export function QuickActionModals() {
                           ? 'Balance correction'
                           : 'Transfer to savings...'
                   }
-                  required
                 />
               </div>
               <div>
@@ -1196,7 +1200,7 @@ export function QuickActionModals() {
                   />
                 </div>
                 <div>
-                  <FieldLabel htmlFor="ac-due-day">Bill Due Day</FieldLabel>
+                  <FieldLabel htmlFor="ac-due-day">Usual payment day</FieldLabel>
                   <Input
                     id="ac-due-day"
                     name="dueDay"
@@ -1383,7 +1387,7 @@ export function QuickActionModals() {
               {effectiveCard && (
                 <div className="flex items-center justify-between gap-3 border border-border bg-background px-4 py-3">
                   <div>
-                    <p className="cred-kicker">OUTSTANDING BILL</p>
+                    <p className="cred-kicker">CURRENT OUTSTANDING</p>
                     <p className="mt-1 font-mono text-lg font-bold tabular-nums text-foreground">
                       {formatPaise(effectiveCardDuePaise)}
                     </p>
@@ -1395,7 +1399,7 @@ export function QuickActionModals() {
                       variant="secondary"
                       onClick={() => setBillAmount(paiseToRupeeString(effectiveCardDuePaise))}
                     >
-                      Pay Full Due
+                      Use outstanding amount
                     </Button>
                   )}
                 </div>
@@ -1455,7 +1459,7 @@ export function QuickActionModals() {
                   Cancel
                 </Button>
                 <Button type="submit" variant="gold" loading={submitting}>
-                  Pay Bill
+                  Record payment
                 </Button>
               </div>
             </form>

@@ -1,12 +1,5 @@
 import * as React from 'react';
-import {
-  ActivityIndicator,
-  Pressable,
-  RefreshControl,
-  ScrollView,
-  Text,
-  View,
-} from 'react-native';
+import { ActivityIndicator, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
@@ -15,6 +8,8 @@ import {
   ArrowUpRight,
   ChevronRight,
   CreditCard,
+  Eye,
+  EyeOff,
   HandCoins,
   Moon,
   Plus,
@@ -33,6 +28,7 @@ import {
 } from '@/components/CredUI';
 import { TransactionItem } from '@/components/TransactionItem';
 import { OfflineQueueBanner } from '@/components/OfflineQueueBanner';
+import { CommitmentsList } from '@/components/CommitmentsList';
 import { TenDayReminderBanner } from '@/components/TenDayReminderBanner';
 import { apiFetch } from '@/lib/api';
 import { isLikelyNetworkError, readCachedJson, writeCachedJson } from '@/lib/offline-queue';
@@ -43,54 +39,49 @@ import {
   getIstHour,
   getNextCardDueInfo,
 } from '@/lib/paise';
-import { getGreeting, getVaultMoodLine, getVaultTier } from '@/lib/tanglish';
+import { getGreeting } from '@/lib/tanglish';
 import { syncDashboardToWidget } from '@/lib/widget-sync';
 import { FONTS } from '@/theme/tokens';
 import type { DashboardSummaryDTO } from '@/types/finance';
 
 export default function HomeScreen() {
-  const {
-    user,
-    colors,
-    theme,
-    toggleTheme,
-    vibe,
-    copy,
-    showPaise,
-    refreshCounter,
-    openModal,
-  } = useApp();
+  const { user, colors, theme, toggleTheme, vibe, copy, showPaise, refreshCounter, openModal } =
+    useApp();
   const router = useRouter();
   const [data, setData] = React.useState<DashboardSummaryDTO | null>(null);
+  const [privateHome, setPrivateHome] = React.useState(false);
   const [loading, setLoading] = React.useState(true);
   const [refreshing, setRefreshing] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [showingCached, setShowingCached] = React.useState(false);
 
-  const load = React.useCallback(async (isRefresh = false) => {
-    if (isRefresh) setRefreshing(true);
-    setError(null);
-    try {
-      const summary = await apiFetch<DashboardSummaryDTO>('/api/dashboard');
-      setData(summary);
-      setShowingCached(false);
-      void writeCachedJson('dashboard', summary);
-      void syncDashboardToWidget(summary, showPaise);
-    } catch (err) {
-      if (isLikelyNetworkError(err)) {
-        const cached = await readCachedJson<DashboardSummaryDTO>('dashboard');
-        if (cached) {
-          setData(cached);
-          setShowingCached(true);
-          return;
+  const load = React.useCallback(
+    async (isRefresh = false) => {
+      if (isRefresh) setRefreshing(true);
+      setError(null);
+      try {
+        const summary = await apiFetch<DashboardSummaryDTO>('/api/dashboard');
+        setData(summary);
+        setShowingCached(false);
+        void writeCachedJson('dashboard', summary);
+        void syncDashboardToWidget(summary, showPaise);
+      } catch (err) {
+        if (isLikelyNetworkError(err)) {
+          const cached = await readCachedJson<DashboardSummaryDTO>('dashboard');
+          if (cached) {
+            setData(cached);
+            setShowingCached(true);
+            return;
+          }
         }
+        setError(err instanceof Error ? err.message : 'Unable to load dashboard.');
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
       }
-      setError(err instanceof Error ? err.message : 'Unable to load dashboard.');
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, [showPaise]);
+    },
+    [showPaise],
+  );
 
   React.useEffect(() => {
     void load(false);
@@ -98,23 +89,20 @@ export default function HomeScreen() {
 
   const firstName = user?.name?.split(' ')[0] || 'Member';
   const greeting = getGreeting(vibe, getIstHour());
-  const netMonthPaise = data
-    ? data.currentMonthIncomePaise - data.currentMonthExpensePaise
-    : 0;
+  const netMonthPaise = data ? data.currentMonthIncomePaise - data.currentMonthExpensePaise : 0;
   const liquidAccounts = React.useMemo(
-    () => (data?.accounts ?? []).filter((a) => !a.isArchived && a.type !== 'credit_card'),
+    () =>
+      (data?.accounts ?? []).filter(
+        (a) => !a.isArchived && a.type !== 'credit_card' && a.type !== 'investment',
+      ),
     [data],
   );
   const creditCards = React.useMemo(
     () => (data?.accounts ?? []).filter((a) => !a.isArchived && a.type === 'credit_card'),
     [data],
   );
-  const cardSummary = React.useMemo(
-    () => calculateCreditCardSummary(data?.accounts ?? []),
-    [data],
-  );
-  const overdueCount =
-    (data?.overdueEmis.length ?? 0) + (data?.overdueObligations.length ?? 0);
+  const cardSummary = React.useMemo(() => calculateCreditCardSummary(data?.accounts ?? []), [data]);
+  const overdueCount = (data?.overdueEmis.length ?? 0) + (data?.overdueObligations.length ?? 0);
 
   return (
     <SafeAreaView edges={['top']} style={{ flex: 1, backgroundColor: colors.bg }}>
@@ -131,7 +119,9 @@ export default function HomeScreen() {
         }}
       >
         <View>
-          <Kicker>{greeting.toUpperCase()} · {data?.systemStatus.monthLabel?.toUpperCase() ?? 'IST'}</Kicker>
+          <Kicker>
+            {greeting.toUpperCase()} · {data?.systemStatus.monthLabel?.toUpperCase() ?? 'IST'}
+          </Kicker>
           <EditorialHeading size={22}>{firstName}</EditorialHeading>
         </View>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
@@ -149,6 +139,18 @@ export default function HomeScreen() {
             }}
           >
             <Search size={16} color={colors.ink} />
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={privateHome ? 'Show home amounts' : 'Hide home amounts'}
+            onPress={() => setPrivateHome((v) => !v)}
+            style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}
+          >
+            {privateHome ? (
+              <Eye size={17} color={colors.ink} />
+            ) : (
+              <EyeOff size={17} color={colors.ink} />
+            )}
           </Pressable>
           <Pressable
             onPress={toggleTheme}
@@ -187,7 +189,20 @@ export default function HomeScreen() {
         </View>
       </View>
 
-      {loading && !data ? (
+      {privateHome ? (
+        <View style={{ padding: 18, gap: 12 }}>
+          <EditorialHeading size={24}>Home amounts hidden</EditorialHeading>
+          <Text style={{ color: colors.inkSecondary, fontFamily: FONTS.sansRegular }}>
+            Financial details are hidden on this screen only. Other screens still show your records.
+          </Text>
+          <NeoPopButton
+            title="Show amounts"
+            variant="secondary"
+            onPress={() => setPrivateHome(false)}
+          />
+          <NeoPopButton title="Record expense" onPress={() => openModal('expense')} />
+        </View>
+      ) : loading && !data ? (
         <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
           <ActivityIndicator size="small" color={colors.ink} />
         </View>
@@ -207,8 +222,11 @@ export default function HomeScreen() {
           {showingCached && (
             <CredCard style={{ padding: 12, borderColor: colors.borderStrong, gap: 3 }}>
               <Kicker>OFFLINE · SHOWING CACHED LEDGER</Kicker>
-              <Text style={{ fontFamily: FONTS.sansRegular, fontSize: 12, color: colors.inkSecondary }}>
-                You can still record new expenses — they will queue and sync automatically once online.
+              <Text
+                style={{ fontFamily: FONTS.sansRegular, fontSize: 12, color: colors.inkSecondary }}
+              >
+                You can still record new expenses — they will queue and sync automatically once
+                online.
               </Text>
             </CredCard>
           )}
@@ -218,7 +236,12 @@ export default function HomeScreen() {
               <Text style={{ fontFamily: FONTS.sansRegular, fontSize: 13, color: colors.ink }}>
                 {error}
               </Text>
-              <NeoPopButton title="Retry" size="sm" variant="secondary" onPress={() => void load(true)} />
+              <NeoPopButton
+                title="Retry"
+                size="sm"
+                variant="secondary"
+                onPress={() => void load(true)}
+              />
             </CredCard>
           )}
 
@@ -228,7 +251,7 @@ export default function HomeScreen() {
               <View style={{ gap: 8 }}>
                 <Kicker>KAASU VAULT · LIQUID BALANCE</Kicker>
                 <CredBadge
-                  label={getVaultTier(data.totalAvailableBalancePaise)}
+                  label="RECORDED CASH"
                   tone={data.totalAvailableBalancePaise < 0 ? 'danger' : 'muted'}
                 />
               </View>
@@ -248,7 +271,7 @@ export default function HomeScreen() {
                     color: colors.inkSecondary,
                   }}
                 >
-                  {getVaultMoodLine(vibe, data.totalAvailableBalancePaise)}
+                  Based on your recorded transactions. Investments and cards excluded.
                 </Text>
               </View>
 
@@ -318,6 +341,27 @@ export default function HomeScreen() {
             </View>
           )}
 
+          {data && <CommitmentsList data={data} compact />}
+          {data?.generatedAt && (
+            <Text style={{ color: colors.inkMuted, fontSize: 12 }}>
+              Snapshot {formatDateIN(data.generatedAt)} · Recorded, not bank-synced
+            </Text>
+          )}
+          {data &&
+            data.recentTransactions.length === 0 &&
+            data.accounts.length === 1 &&
+            data.totalAvailableBalancePaise === 0 && (
+              <CredCard style={{ padding: 14, gap: 10 }}>
+                <EditorialHeading size={18}>Set up your money</EditorialHeading>
+                <Text style={{ color: colors.inkSecondary }}>
+                  Record your starting balance (not income), then add your first expense.
+                </Text>
+                <NeoPopButton
+                  title="Set starting balance"
+                  onPress={() => openModal('adjustment', { accountId: data.accounts[0]!.id })}
+                />
+              </CredCard>
+            )}
           {/* OVERDUE ALERT */}
           {data && overdueCount > 0 && (
             <Pressable onPress={() => router.push('/loans')}>
@@ -343,7 +387,8 @@ export default function HomeScreen() {
                         marginTop: 2,
                       }}
                     >
-                      {data.overdueEmis.length} overdue EMI(s) · {data.overdueObligations.length} overdue obligation(s)
+                      {data.overdueEmis.length} overdue EMI(s) · {data.overdueObligations.length}{' '}
+                      overdue obligation(s)
                     </Text>
                   </View>
                 </View>
@@ -429,26 +474,24 @@ export default function HomeScreen() {
           {/* INDEPENDENT RECEIVABLES & PAYABLES (NEVER OFFSET) */}
           {data && (
             <View style={{ flexDirection: 'row', gap: 10 }}>
-              <Pressable
-                onPress={() => router.push('/(tabs)/people')}
-                style={{ flex: 1 }}
-              >
+              <Pressable onPress={() => router.push('/(tabs)/people')} style={{ flex: 1 }}>
                 <CredCard style={{ padding: 14, gap: 6 }}>
                   <Kicker color={colors.income}>OWED TO YOU</Kicker>
                   <MoneyText paise={data.outstandingReceivablesPaise} tone="income" size={17} />
-                  <Text style={{ fontFamily: FONTS.sansRegular, fontSize: 11, color: colors.inkMuted }}>
+                  <Text
+                    style={{ fontFamily: FONTS.sansRegular, fontSize: 11, color: colors.inkMuted }}
+                  >
                     Separate receivable
                   </Text>
                 </CredCard>
               </Pressable>
-              <Pressable
-                onPress={() => router.push('/(tabs)/people')}
-                style={{ flex: 1 }}
-              >
+              <Pressable onPress={() => router.push('/(tabs)/people')} style={{ flex: 1 }}>
                 <CredCard style={{ padding: 14, gap: 6 }}>
                   <Kicker color={colors.warning}>YOU OWE</Kicker>
                   <MoneyText paise={data.outstandingPayablesPaise} tone="warning" size={17} />
-                  <Text style={{ fontFamily: FONTS.sansRegular, fontSize: 11, color: colors.inkMuted }}>
+                  <Text
+                    style={{ fontFamily: FONTS.sansRegular, fontSize: 11, color: colors.inkMuted }}
+                  >
                     Separate payable
                   </Text>
                 </CredCard>
@@ -459,7 +502,13 @@ export default function HomeScreen() {
           {/* CREDIT CARDS & BILLS */}
           {data && (
             <CredCard style={{ padding: 16, gap: 12 }}>
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+              <View
+                style={{
+                  flexDirection: 'row',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                }}
+              >
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                   <CreditCard size={16} color={colors.ink} />
                   <Kicker>CARDS & BILLS</Kicker>
@@ -470,8 +519,22 @@ export default function HomeScreen() {
               </View>
 
               {creditCards.length === 0 ? (
-                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
-                  <Text style={{ flex: 1, fontFamily: FONTS.sansRegular, fontSize: 12.5, color: colors.inkSecondary }}>
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: 12,
+                  }}
+                >
+                  <Text
+                    style={{
+                      flex: 1,
+                      fontFamily: FONTS.sansRegular,
+                      fontSize: 12.5,
+                      color: colors.inkSecondary,
+                    }}
+                  >
                     Track card bills, credit limits, and due dates without double-counting expenses.
                   </Text>
                   <NeoPopButton
@@ -483,9 +546,22 @@ export default function HomeScreen() {
                 </View>
               ) : (
                 <View style={{ gap: 10 }}>
-                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' }}>
-                    <Text style={{ fontFamily: FONTS.sansMedium, fontSize: 13, color: colors.inkSecondary }}>
-                      Total Bill Due ({creditCards.length} {creditCards.length === 1 ? 'card' : 'cards'})
+                  <View
+                    style={{
+                      flexDirection: 'row',
+                      justifyContent: 'space-between',
+                      alignItems: 'baseline',
+                    }}
+                  >
+                    <Text
+                      style={{
+                        fontFamily: FONTS.sansMedium,
+                        fontSize: 13,
+                        color: colors.inkSecondary,
+                      }}
+                    >
+                      Total outstanding ({creditCards.length}{' '}
+                      {creditCards.length === 1 ? 'card' : 'cards'})
                     </Text>
                     <MoneyText
                       paise={cardSummary.totalOutstandingPaise}
@@ -510,19 +586,36 @@ export default function HomeScreen() {
                         }}
                       >
                         <View style={{ flex: 1 }}>
-                          <Text style={{ fontFamily: FONTS.sansSemiBold, fontSize: 13.5, color: colors.ink }}>
+                          <Text
+                            style={{
+                              fontFamily: FONTS.sansSemiBold,
+                              fontSize: 13.5,
+                              color: colors.ink,
+                            }}
+                          >
                             {card.name} {card.last4 ? `··${card.last4}` : ''}
                           </Text>
-                          <Text style={{ fontFamily: FONTS.monoMedium, fontSize: 10.5, color: colors.inkMuted, marginTop: 2 }}>
+                          <Text
+                            style={{
+                              fontFamily: FONTS.monoMedium,
+                              fontSize: 10.5,
+                              color: colors.inkMuted,
+                              marginTop: 2,
+                            }}
+                          >
                             {duePaise > 0
                               ? nextDue
-                                ? `DUE ${nextDue.label} (${nextDue.daysUntilDue}d)`
-                                : 'BILL OUTSTANDING'
+                                ? `USUAL ${nextDue.label} (${nextDue.daysUntilDue}d)`
+                                : 'OUTSTANDING'
                               : copy.cards.allClear}
                           </Text>
                         </View>
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                          <MoneyText paise={duePaise} size={13.5} tone={duePaise > 0 ? 'warning' : 'muted'} />
+                          <MoneyText
+                            paise={duePaise}
+                            size={13.5}
+                            tone={duePaise > 0 ? 'warning' : 'muted'}
+                          />
                           {duePaise > 0 && (
                             <NeoPopButton
                               title="Pay"
@@ -539,46 +632,16 @@ export default function HomeScreen() {
             </CredCard>
           )}
 
-          {/* UPCOMING EMIS */}
-          {data && data.upcomingEmis.length > 0 && (
-            <CredCard style={{ padding: 16, gap: 10 }}>
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                <Kicker>UPCOMING EMIs</Kicker>
-                <Pressable onPress={() => router.push('/loans')}>
-                  <Kicker color={colors.ink}>LOANS →</Kicker>
-                </Pressable>
-              </View>
-              {data.upcomingEmis.slice(0, 3).map((emi) => (
-                <Pressable
-                  key={emi.id}
-                  onPress={() => router.push(`/loans/${emi.loanId}`)}
-                  style={{
-                    borderTopWidth: 1,
-                    borderTopColor: colors.divider,
-                    paddingTop: 10,
-                    flexDirection: 'row',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                  }}
-                >
-                  <View>
-                    <Text style={{ fontFamily: FONTS.sansSemiBold, fontSize: 13.5, color: colors.ink }}>
-                      {emi.loanName ?? 'Loan'} · #{emi.installmentNumber}
-                    </Text>
-                    <Text style={{ fontFamily: FONTS.monoMedium, fontSize: 11, color: colors.inkMuted }}>
-                      Due {formatDateIN(emi.dueDate)}
-                    </Text>
-                  </View>
-                  <MoneyText paise={emi.remainingAmountPaise} tone="warning" size={14} />
-                </Pressable>
-              ))}
-            </CredCard>
-          )}
-
           {/* RECENT TRANSACTIONS */}
           {data && (
             <View style={{ gap: 10 }}>
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+              <View
+                style={{
+                  flexDirection: 'row',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                }}
+              >
                 <Kicker>RECENT ACTIVITY</Kicker>
                 <Pressable onPress={() => router.push('/(tabs)/activity')}>
                   <Kicker color={colors.ink}>FULL LEDGER →</Kicker>
@@ -586,7 +649,13 @@ export default function HomeScreen() {
               </View>
               {data.recentTransactions.length === 0 ? (
                 <CredCard style={{ padding: 20, alignItems: 'center' }}>
-                  <Text style={{ fontFamily: FONTS.sansRegular, fontSize: 13, color: colors.inkSecondary }}>
+                  <Text
+                    style={{
+                      fontFamily: FONTS.sansRegular,
+                      fontSize: 13,
+                      color: colors.inkSecondary,
+                    }}
+                  >
                     No transactions yet. Tap New Entry to record your first entry.
                   </Text>
                 </CredCard>
@@ -600,10 +669,7 @@ export default function HomeScreen() {
                         borderTopColor: colors.divider,
                       }}
                     >
-                      <TransactionItem
-                        tx={tx}
-                        onPress={() => router.push('/(tabs)/activity')}
-                      />
+                      <TransactionItem tx={tx} onPress={() => router.push('/(tabs)/activity')} />
                     </View>
                   ))}
                 </CredCard>

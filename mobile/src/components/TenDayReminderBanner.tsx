@@ -51,10 +51,14 @@ export function TenDayReminderBanner() {
   );
 
   async function handleSnooze(person: DueReminderPerson) {
-    const next = await markPersonReminded(person.personId);
-    setLastRemindedMap(next);
-    syncTenDayRemindersToNative(obligations, next);
-    showToast(`Snoozed ${person.personName} for ${REMINDER_INTERVAL_DAYS} days`);
+    try {
+      const next = await markPersonReminded(person.personId);
+      setLastRemindedMap(next);
+      syncTenDayRemindersToNative(obligations, next);
+      showToast('Reminder snoozed for 10 days');
+    } catch {
+      showToast('Unable to sync snooze. Try again.', 'danger');
+    }
   }
 
   if (dueList.length === 0) return null;
@@ -62,12 +66,26 @@ export function TenDayReminderBanner() {
   return (
     <>
       <CredCard style={{ padding: 14, borderColor: colors.warning, gap: 10 }}>
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+        <View
+          style={{
+            flexDirection: 'row',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: 8,
+          }}
+        >
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
             <BellRing size={16} color={colors.warning} />
             <View style={{ flex: 1 }}>
               <Kicker color={colors.warning}>{REMINDER_INTERVAL_DAYS}-DAY FOLLOW-UP CHECK</Kicker>
-              <Text style={{ fontFamily: FONTS.sansRegular, fontSize: 12, color: colors.inkSecondary, marginTop: 2 }}>
+              <Text
+                style={{
+                  fontFamily: FONTS.sansRegular,
+                  fontSize: 12,
+                  color: colors.inkSecondary,
+                  marginTop: 2,
+                }}
+              >
                 {dueList.length === 1
                   ? `${dueList[0]!.personName} has an unpaid balance from ${dueList[0]!.daysUnpaid}d ago. Send a nudge?`
                   : `${dueList.length} people have unpaid balances past ${REMINDER_INTERVAL_DAYS} days. Send a nudge?`}
@@ -88,12 +106,27 @@ export function TenDayReminderBanner() {
                 gap: 8,
               }}
             >
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+              <View
+                style={{
+                  flexDirection: 'row',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                }}
+              >
                 <View style={{ flex: 1, paddingRight: 8 }}>
-                  <Text style={{ fontFamily: FONTS.sansSemiBold, fontSize: 13.5, color: colors.ink }}>
+                  <Text
+                    style={{ fontFamily: FONTS.sansSemiBold, fontSize: 13.5, color: colors.ink }}
+                  >
                     {person.personName}
                   </Text>
-                  <Text style={{ fontFamily: FONTS.monoMedium, fontSize: 10.5, color: colors.inkMuted, marginTop: 1 }}>
+                  <Text
+                    style={{
+                      fontFamily: FONTS.monoMedium,
+                      fontSize: 10.5,
+                      color: colors.inkMuted,
+                      marginTop: 1,
+                    }}
+                  >
                     {person.daysUnpaid}d unpaid
                     {person.obligations[0]?.notes ? ` · ${person.obligations[0].notes}` : ''}
                   </Text>

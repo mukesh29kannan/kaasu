@@ -379,3 +379,47 @@
     justify-content: space-between;
   }
 }
+
+/* The optional canvas has a CSS-defined viewport. Device-pixel backing
+   resolution must not determine layout size or trigger a resize cycle. */
+.grove-scene:not(.vault-grid) {
+  position: relative;
+  min-width: 0;
+  overflow: hidden;
+  background: hsl(var(--background));
+  border: 1px solid hsl(var(--divider));
+}
+
+.grove-frame {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  max-height: 420px;
+  overflow: hidden;
+}
+
+.grove-model {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.tree-pause {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 1px solid hsl(var(--border-strong));
+  background: hsl(var(--surface));
+  color: hsl(var(--foreground));
+}
+
+.tree-pause:focus-visible {
+  outline: 2px solid hsl(var(--foreground));
+  outline-offset: 2px;
+}
