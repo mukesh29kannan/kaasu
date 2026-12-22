@@ -7,10 +7,20 @@ on:
         description: 'Kaasu Backend API URL'
         required: false
         default: 'https://kaasu-one-beta.vercel.app'
+      runner:
+        description: 'Standard hosted macOS runner (Intel default; Apple Silicon fallback)'
+        required: true
+        type: choice
+        default: 'macos-15-intel'
+        options:
+          - macos-15-intel
+          - macos-15
 
 jobs:
   build-native-ios-ipa:
-    runs-on: macos-15
+    # The runner's CPU architecture does not determine the iPhone target architecture.
+    # Restrict dispatches to standard hosted runners instead of paid larger runners.
+    runs-on: ${{ inputs.runner == 'macos-15' && 'macos-15' || 'macos-15-intel' }}
     timeout-minutes: 45
 
     steps:
@@ -19,6 +29,7 @@ jobs:
 
       - name: Select Xcode 16 toolchain
         run: |
+          echo "Runner architecture: $(uname -m)"
           if [ -d "/Applications/Xcode_16.4.app" ]; then
             sudo xcode-select -s /Applications/Xcode_16.4.app/Contents/Developer
           else
@@ -28,6 +39,7 @@ jobs:
             fi
           fi
           xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
 
       - name: Setup Node.js
         uses: actions/setup-node@v5
@@ -97,6 +109,20 @@ jobs:
             ls -la build/Build/Products/Release-iphoneos || true
             exit 1
           fi
+          # Verify the device binaries before packaging, regardless of the host CPU.
+          verify_arm64() {
+            local bundle="$1"
+            local executable
+            executable=$(plutil -extract CFBundleExecutable raw -o - "$bundle/Info.plist")
+            xcrun lipo -archs "$bundle/$executable"
+            xcrun lipo -verify_arch arm64 "$bundle/$executable"
+          }
+          verify_arm64 "$APP_PATH"
+          for APPEX in "$APP_PATH"/PlugIns/*.appex; do
+            if [ -d "$APPEX" ]; then
+              verify_arm64 "$APPEX"
+            fi
+          done
           echo "Embedded PlugIns (WidgetKit extensions):"
           ls -la "$APP_PATH/PlugIns" || true
           rm -rf Payload Kaasu-Native.ipa
