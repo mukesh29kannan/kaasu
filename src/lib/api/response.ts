@@ -90,7 +90,8 @@ export function apiError(error: unknown) {
   // Log safe summary on server without dumping sensitive request bodies or secrets
   const safeMessage = error instanceof Error ? error.message : 'Unexpected server error';
   if (process.env.NODE_ENV !== 'test') {
-    console.error('[KAASU_API_ERROR]', safeMessage);
+    // ODM/network error messages can contain record values or connection details.
+    console.error('[KAASU_API_ERROR]', error instanceof Error ? error.name : 'UnknownError');
   }
 
   // Surface known domain errors safely while masking raw database internals

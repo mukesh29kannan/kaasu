@@ -6,9 +6,14 @@ import { ChevronLeft } from 'lucide-react-native';
 import { useApp } from '@/context/AppContext';
 import { CredCard, EditorialHeading } from '@/components/CredUI';
 import { apiFetch, createIdempotencyKey } from '@/lib/api';
-import { parseStatement, type StatementRow } from '@/lib/imports/table';
-import type { AccountDTO } from '@/types/finance';
-type Flag = { row: number; alreadyImported: boolean; possibleDuplicate: boolean };
+import {
+  parseStatement,
+  summarizeStatementSelection,
+  type StatementRow,
+  type StatementFlag,
+} from '@/lib/imports/table';
+import { formatPaise } from '@/lib/paise';
+import type { AccountDTO, CategoryDTO } from '@/types/finance';
 export default function StatementImportScreen() {
   const { colors, triggerRefresh } = useApp(),
     router = useRouter();
@@ -16,7 +21,10 @@ export default function StatementImportScreen() {
     [account, setAccount] = React.useState(''),
     [csv, setCsv] = React.useState(''),
     [rows, setRows] = React.useState<StatementRow[]>([]),
-    [flags, setFlags] = React.useState<Flag[]>([]),
+    [flags, setFlags] = React.useState<StatementFlag[]>([]),
+    [categories, setCategories] = React.useState<CategoryDTO[]>([]),
+    [categoryByRow, setCategoryByRow] = React.useState<Record<number, string>>({}),
+    [categoryOpen, setCategoryOpen] = React.useState<number | null>(null),
     [chosen, setChosen] = React.useState<number[]>([]),
     [issues, setIssues] = React.useState<string[]>([]),
     [confirmed, setConfirmed] = React.useState(false),
@@ -26,9 +34,15 @@ export default function StatementImportScreen() {
   const key = React.useRef('');
   React.useEffect(() => {
     let alive = true;
-    apiFetch<AccountDTO[]>('/api/accounts')
-      .then((a) => {
-        if (alive) setAccounts(a.filter((x) => !x.isArchived && x.type !== 'investment'));
+    Promise.all([
+      apiFetch<AccountDTO[]>('/api/accounts'),
+      apiFetch<CategoryDTO[]>('/api/categories'),
+    ])
+      .then(([a, c]) => {
+        if (alive) {
+          setAccounts(a.filter((x) => !x.isArchived && x.type !== 'investment'));
+          setCategories(c.filter((x) => !x.isArchived));
+        }
       })
       .catch((e) => {
         if (alive) setError(e.message);
@@ -42,8 +56,11 @@ export default function StatementImportScreen() {
     setFlags([]);
     setChosen([]);
     setConfirmed(false);
+    setCategoryByRow({});
+    setCategoryOpen(null);
     setIssues([]);
     setError('');
+    setResult('');
     key.current = '';
   };
   async function preview() {
@@ -53,10 +70,12 @@ export default function StatementImportScreen() {
       const p = parseStatement(csv);
       setIssues(p.issues.map((i) => 'Row ' + i.row + ': ' + i.message));
       if (!p.rows.length) throw new Error('No valid rows found.');
-      const f = await apiFetch<Flag[]>('/api/statement-import?mode=preview', {
+      const f = await apiFetch<StatementFlag[]>('/api/statement-import?mode=preview', {
         method: 'POST',
         body: JSON.stringify({ accountId: account, rows: p.rows }),
       });
+      const refreshed = await apiFetch<AccountDTO[]>('/api/accounts');
+      setAccounts(refreshed.filter((a) => !a.isArchived && a.type !== 'investment'));
       setRows(p.rows);
       setFlags(f);
     } catch (e) {
@@ -79,6 +98,7 @@ export default function StatementImportScreen() {
             .filter((r) => chosen.includes(r.row))
             .map((r) => ({
               ...r,
+              categoryId: categoryByRow[r.row] || undefined,
               allowPossibleDuplicate: flags.some((f) => f.row === r.row && f.possibleDuplicate),
             })),
         }),
@@ -109,6 +129,8 @@ export default function StatementImportScreen() {
       <Text style={{ color: colors.ink, fontWeight: '600' }}>{label}</Text>
     </Pressable>
   );
+  const destination = accounts.find((a) => a.id === account);
+  const selection = summarizeStatementSelection(rows, chosen);
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, padding: 16 }}>
@@ -197,8 +219,21 @@ export default function StatementImportScreen() {
             </Text>
             {action('Select unflagged', () => {
               setChosen(
-                flags.filter((f) => !f.alreadyImported && !f.possibleDuplicate).map((f) => f.row),
+                flags
+                  .filter(
+                    (f) =>
+                      !f.alreadyImported &&
+                      !f.possibleDuplicate &&
+                      !f.reviewReason &&
+                      !f.blockedReason,
+                  )
+                  .map((f) => f.row),
               );
+              setConfirmed(false);
+              key.current = '';
+            })}
+            {action('Clear selection', () => {
+              setChosen([]);
               setConfirmed(false);
               key.current = '';
             })}
@@ -206,37 +241,114 @@ export default function StatementImportScreen() {
               const f = flags.find((x) => x.row === r.row),
                 checked = chosen.includes(r.row);
               return (
-                <Pressable
-                  accessibilityRole="checkbox"
-                  accessibilityState={{ checked, disabled: !!f?.alreadyImported }}
-                  key={r.row}
-                  disabled={busy || f?.alreadyImported}
-                  onPress={() => {
-                    setChosen((x) => (checked ? x.filter((n) => n !== r.row) : [...x, r.row]));
-                    setConfirmed(false);
-                    key.current = '';
-                  }}
-                  style={{
-                    padding: 10,
-                    borderWidth: 1,
-                    borderColor: checked ? colors.ink : colors.border,
-                  }}
-                >
-                  <Text style={{ color: colors.ink }}>
-                    {checked ? '✓ ' : ''}
-                    {r.description} · ₹{r.amountRupees}
-                  </Text>
-                  <Text style={{ color: colors.inkSecondary }}>
-                    {r.date} · {r.type}
-                    {f?.alreadyImported
-                      ? ' · Already imported'
-                      : f?.possibleDuplicate
-                        ? ' · Possible duplicate — review'
-                        : ''}
-                  </Text>
-                </Pressable>
+                <View key={r.row} style={{ gap: 6 }}>
+                  <Pressable
+                    accessibilityRole="checkbox"
+                    accessibilityState={{
+                      checked,
+                      disabled: !!f?.alreadyImported || !!f?.blockedReason || busy,
+                    }}
+                    disabled={busy || f?.alreadyImported || !!f?.blockedReason}
+                    onPress={() => {
+                      setChosen((x) => (checked ? x.filter((n) => n !== r.row) : [...x, r.row]));
+                      setConfirmed(false);
+                      key.current = '';
+                    }}
+                    style={{
+                      padding: 10,
+                      borderWidth: 1,
+                      borderColor: checked ? colors.ink : colors.border,
+                    }}
+                  >
+                    <Text style={{ color: colors.ink }}>
+                      {checked ? '✓ ' : ''}
+                      {r.description} · ₹{r.amountRupees}
+                    </Text>
+                    <Text style={{ color: colors.inkSecondary }}>
+                      {r.date} · {r.type}
+                      {f?.alreadyImported
+                        ? ' · Already imported'
+                        : f?.possibleDuplicate
+                          ? ' · Possible duplicate — review'
+                          : ''}
+                    </Text>
+                    {!f?.alreadyImported && (f?.blockedReason || f?.reviewReason) ? (
+                      <Text style={{ color: colors.warning }}>
+                        {f.blockedReason || f.reviewReason}
+                      </Text>
+                    ) : null}
+                  </Pressable>
+                  {checked && (
+                    <>
+                      {action(
+                        'Category: ' +
+                          (categories.find((c) => c.id === categoryByRow[r.row])?.name ??
+                            'Uncategorized'),
+                        () => setCategoryOpen(categoryOpen === r.row ? null : r.row),
+                      )}
+                      {categoryOpen === r.row && (
+                        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                          {[
+                            { id: '', name: 'Uncategorized' },
+                            ...categories.filter((c) => c.kind === r.type),
+                          ].map((c) => (
+                            <Pressable
+                              key={c.id}
+                              accessibilityRole="radio"
+                              accessibilityState={{
+                                checked: (categoryByRow[r.row] || '') === c.id,
+                              }}
+                              disabled={busy}
+                              onPress={() => {
+                                setCategoryByRow((prev) => ({ ...prev, [r.row]: c.id }));
+                                setCategoryOpen(null);
+                                setConfirmed(false);
+                                key.current = '';
+                              }}
+                              style={{
+                                padding: 10,
+                                minHeight: 44,
+                                borderWidth: 1,
+                                borderColor:
+                                  (categoryByRow[r.row] || '') === c.id
+                                    ? colors.ink
+                                    : colors.border,
+                              }}
+                            >
+                              <Text style={{ color: colors.ink }}>{c.name}</Text>
+                            </Pressable>
+                          ))}
+                        </View>
+                      )}
+                    </>
+                  )}
+                </View>
               );
             })}
+            {chosen.length > 0 && destination && (
+              <View
+                style={{ gap: 8, borderTopWidth: 1, borderTopColor: colors.border, paddingTop: 12 }}
+              >
+                <EditorialHeading size={18}>Estimated ledger impact</EditorialHeading>
+                <Text style={{ color: colors.ink }}>
+                  Credits: {formatPaise(selection.incomePaise)}
+                </Text>
+                <Text style={{ color: colors.ink }}>
+                  Debits: {formatPaise(selection.expensePaise)}
+                </Text>
+                <Text style={{ color: colors.ink }}>
+                  Loaded balance: {formatPaise(destination.currentBalancePaise)}
+                </Text>
+                <Text style={{ color: colors.ink, fontWeight: '600' }}>
+                  After selection:{' '}
+                  {formatPaise(destination.currentBalancePaise + selection.deltaPaise)}
+                </Text>
+                <Text style={{ color: colors.inkSecondary }}>
+                  An estimate from recorded balances, not live bank data. Negative card balances
+                  represent amounts owed.
+                </Text>
+              </View>
+            )}
             <Pressable
               accessibilityRole="checkbox"
               accessibilityState={{ checked: confirmed }}

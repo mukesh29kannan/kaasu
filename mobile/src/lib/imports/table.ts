@@ -84,6 +84,41 @@ export interface StatementRow {
   description: string;
   occurrence: number;
 }
+
+export interface StatementFlag {
+  row: number;
+  alreadyImported: boolean;
+  possibleDuplicate: boolean;
+  /** Excluded from bulk selection; classification must be reviewed individually. */
+  reviewReason?: string;
+  /** Unsupported financial operation, never import as ordinary income/expense. */
+  blockedReason?: string;
+}
+
+export function statementReviewReason(description: string): string | undefined {
+  // Conservative, explicit words only. Never infer that every UPI/NEFT is a transfer.
+  if (
+    /\b(?:self transfer|own account|card (?:bill )?payment|credit card payment|loan repayment|emi|refund|reversal|opening balance)\b/i.test(
+      description,
+    )
+  ) {
+    return 'Check if this is a transfer, repayment, refund or adjustment.';
+  }
+  return undefined;
+}
+
+export function summarizeStatementSelection(rows: StatementRow[], chosen: number[]) {
+  const selection = new Set(chosen);
+  let incomePaise = 0;
+  let expensePaise = 0;
+  for (const row of rows) {
+    if (!selection.has(row.row)) continue;
+    const paise = Number(normalMoney(row.amountRupees).replace('.', ''));
+    if (row.type === 'income') incomePaise += paise;
+    else expensePaise += paise;
+  }
+  return { incomePaise, expensePaise, deltaPaise: incomePaise - expensePaise };
+}
 export interface ImportIssue {
   row: number;
   message: string;

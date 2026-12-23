@@ -3,6 +3,7 @@ import mongoose from 'mongoose';
 import { AccountModel } from '@/models/Account';
 import { TransactionModel } from '@/models/Transaction';
 import { CategoryModel } from '@/models/Category';
+import { UserSettingsModel } from '@/models/UserSettings';
 import { checkDatabaseHealth, connectDB } from '@/lib/db/mongoose';
 import {
   calculateExpenseTotal,
@@ -17,6 +18,7 @@ import {
   getMonthBoundsInTz,
   getRecentMonthKeys,
   toYearMonthIST,
+  toZonedDate,
 } from '@/lib/utils/date';
 import { format } from 'date-fns';
 import { serializeAccount } from './account.service';
@@ -47,6 +49,7 @@ export async function getDashboardSummary(
     obligations,
     loansOverview,
     recentTxPage,
+    settings,
   ] = await dbAll([
     () => checkDatabaseHealth(),
     () =>
@@ -58,11 +61,16 @@ export async function getDashboardSummary(
         userId: userObjId,
         date: { $gte: sixMonthStart, $lte: monthEnd },
         isReversed: false,
-      }).lean(),
+      })
+        .select(
+          'type amountPaise date accountId toAccountId categoryId principalComponentPaise interestComponentPaise isReversed',
+        )
+        .lean(),
     () => CategoryModel.find({ userId: userObjId }).select('name color').lean(),
     () => listObligations(userId),
     () => listLoansWithOverview(userId, now),
     () => listTransactions(userId, { limit: 8, page: 1 }),
+    () => UserSettingsModel.findOne({ userId: userObjId }).select('monthlyBudgetPaise').lean(),
   ]);
 
   const accounts = accountDocs.map((a) => serializeAccount(a));
@@ -167,6 +175,7 @@ export async function getDashboardSummary(
     totalAvailableBalancePaise,
     currentMonthIncomePaise,
     currentMonthExpensePaise,
+    monthlyBudgetPaise: settings?.monthlyBudgetPaise ?? null,
     totalMoneyLentPaise: obTotals.totalLentPaise,
     totalMoneyBorrowedPaise: obTotals.totalBorrowedPaise,
     outstandingReceivablesPaise: obTotals.outstandingReceivablesPaise,
@@ -192,7 +201,7 @@ export async function getDashboardSummary(
       databaseConnected: dbConnected,
       sessionActive: true,
       timezone: DEFAULT_TIMEZONE,
-      monthLabel: format(monthStart, 'MMMM yyyy'),
+      monthLabel: format(toZonedDate(monthStart, DEFAULT_TIMEZONE), 'MMMM yyyy'),
     },
   };
 }

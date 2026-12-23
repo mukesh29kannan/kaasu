@@ -225,6 +225,7 @@ export interface LoanDetailDTO {
 }
 
 export interface DashboardSummaryDTO {
+  monthlyBudgetPaise?: number | null;
   totalAvailableBalancePaise: number;
   currentMonthIncomePaise: number;
   currentMonthExpensePaise: number;
@@ -298,6 +299,8 @@ export interface AnalyticsDTO {
   monthOverMonth?: {
     currentMonthLabel: string;
     previousMonthLabel: string;
+    comparisonThroughDay?: number;
+    previousComparisonThroughDay?: number;
     currentExpensePaise: number;
     previousExpensePaise: number;
     expenseDeltaPaise: number;

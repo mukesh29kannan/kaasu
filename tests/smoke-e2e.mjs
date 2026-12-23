@@ -335,7 +335,9 @@ async function main() {
     if (process.env.RUN_BROWSER_QA === 'true') {
       const { chromium, webkit, devices } = await import('playwright');
       const { mkdir } = await import('node:fs/promises');
-      for (const engine of ['chromium', 'webkit']) {
+      const engines = process.env.KAASU_QA_BROWSER ? [process.env.KAASU_QA_BROWSER] : ['chromium', 'webkit'];
+      assert(engines.every(engine => ['chromium', 'webkit'].includes(engine)), 'KAASU_QA_BROWSER must be chromium or webkit');
+      for (const engine of engines) {
       const browser = engine === 'chromium' ? await chromium.launch({ channel: 'chrome', headless: true }) : await webkit.launch({ headless: true });
       try {
         await mkdir('artifacts', { recursive: true });
@@ -360,8 +362,12 @@ async function main() {
           await page.getByRole('button', {name:'Hide home amounts'}).click();
           await page.getByText('Home amounts hidden',{exact:true}).waitFor();
           assert(await page.locator('.grove-total').count() === 0,'Privacy mode left home balance rendered');
+          await page.reload();
+          await page.getByText('Home amounts hidden',{exact:true}).waitFor();
+          assert(await page.locator('.grove-total').count() === 0,'Privacy preference lost after reloading');
           await page.getByRole('button',{name:'Show amounts'}).click();
           await page.getByText('Recorded cash balance',{exact:true}).waitFor();
+          await page.getByText('Monthly spending target',{exact:true}).waitFor();
           await page.getByRole('button',{name:'View tree'}).click();
           await page.locator('canvas.grove-model[data-motion="live"]').waitFor();
           const treeSize = await page.locator('canvas.grove-model').evaluate(el => ({clientWidth:el.clientWidth,clientHeight:el.clientHeight,width:el.width,height:el.height,viewport:innerWidth}));

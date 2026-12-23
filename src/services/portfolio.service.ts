@@ -3,6 +3,7 @@ import { PortfolioModel } from '@/models/Portfolio';
 import {
   HOLDING_KINDS,
   identity,
+  mergePortfolioImport,
   validateHolding,
   type PortfolioDTO,
 } from '@/lib/imports/portfolio';
@@ -11,6 +12,7 @@ import { AppError, ConflictError } from '@/lib/db/errors';
 import { toISODateIST } from '@/lib/utils/date';
 export const portfolioSchema = z.object({
   revision: z.number().int().nonnegative(),
+  mode: z.enum(['replace', 'import']).default('replace'),
   holdings: z
     .array(
       z.object({
@@ -33,7 +35,7 @@ export async function getPortfolio(userId: string): Promise<PortfolioDTO> {
 }
 export async function savePortfolio(
   userId: string,
-  input: z.infer<typeof portfolioSchema>,
+  input: z.input<typeof portfolioSchema>,
 ): Promise<PortfolioDTO> {
   const payload = portfolioSchema.parse(input);
   let holdings: PortfolioDTO['holdings'];
@@ -48,6 +50,16 @@ export async function savePortfolio(
     throw new AppError('Use a distinct source or identifier for each holding.');
   await connectDB();
   await PortfolioModel.init();
+  if (payload.mode === 'import') {
+    const current = await getPortfolio(userId);
+    if (current.revision !== payload.revision)
+      throw new ConflictError('Portfolio changed elsewhere. Refresh before saving.');
+    try {
+      holdings = mergePortfolioImport(current.holdings, holdings);
+    } catch (e) {
+      throw new AppError(e instanceof Error ? e.message : 'Invalid import.');
+    }
+  }
   try {
     const updated = await PortfolioModel.findOneAndUpdate(
       { userId, revision: payload.revision },

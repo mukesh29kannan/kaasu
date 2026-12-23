@@ -112,11 +112,15 @@ export function summarizePortfolio(holdings: HoldingInput[]) {
     valued = 0,
     comparable = 0;
   const byKind: Partial<Record<HoldingKind, number>> = {};
+  let oldestValuation: string | null = null;
+  let newestValuation: string | null = null;
   for (const h of holdings) {
     if (h.valueRupees) {
       const v = paise(h.valueRupees);
       knownValue += v;
       valued++;
+      if (!oldestValuation || h.asOf < oldestValuation) oldestValuation = h.asOf;
+      if (!newestValuation || h.asOf > newestValuation) newestValuation = h.asOf;
       byKind[h.kind] = (byKind[h.kind] ?? 0) + v;
       if (h.costRupees) {
         pairedCost += paise(h.costRupees);
@@ -133,5 +137,31 @@ export function summarizePortfolio(holdings: HoldingInput[]) {
     pairedValue,
     gain: pairedValue - pairedCost,
     byKind,
+    oldestValuation,
+    newestValuation,
   };
+}
+
+/** Import is additive/update-only; never replace a known valuation with an older or missing one. */
+export function portfolioImportPlan(existing: HoldingInput[], incoming: HoldingInput[]) {
+  const current = new Map(existing.map((holding) => [identity(holding), holding]));
+  return incoming.map((holding) => {
+    const previous = current.get(identity(holding));
+    let blockedReason: string | undefined;
+    if (previous?.valueRupees && (!holding.valueRupees || holding.asOf < previous.asOf)) {
+      blockedReason =
+        'Existing valuation is newer or the import has no value. Keep the existing snapshot.';
+    }
+    return { holding, previous, blockedReason };
+  });
+}
+
+export function mergePortfolioImport(existing: HoldingInput[], selected: HoldingInput[]) {
+  const result = new Map(existing.map((holding) => [identity(holding), holding]));
+  for (const item of portfolioImportPlan(existing, selected)) {
+    if (item.blockedReason) throw new Error(item.blockedReason);
+    result.set(identity(item.holding), item.holding);
+  }
+  if (result.size > 200) throw new Error('Keep at most 200 holdings in your portfolio.');
+  return [...result.values()];
 }

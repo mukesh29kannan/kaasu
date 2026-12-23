@@ -8,7 +8,6 @@ import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { useSession } from 'next-auth/react';
 import { motion } from 'motion/react';
-import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import {
   AlertTriangle,
   ArrowDownLeft,
@@ -39,7 +38,7 @@ import { getGreeting } from '@/lib/copy/tanglish';
 import { useKaasuVibe } from '@/lib/copy/use-kaasu-vibe';
 import { apiFetch, readCachedGet } from '@/lib/api/client';
 import { KAASU_EASE } from '@/lib/motion';
-import { formatPaise, formatPaiseCompact } from '@/lib/money/paise';
+import { formatPaiseCompact } from '@/lib/money/paise';
 import {
   calculateCreditCardSummary,
   getCreditCardOutstandingPaise,
@@ -77,9 +76,11 @@ function getIstHour(): number {
 export default function HomeOverview({
   initialData,
   initialName,
+  userId,
 }: {
   initialData: DashboardSummaryDTO | null;
   initialName: string;
+  userId: string;
 }) {
   const { data: session } = useSession();
   const { openAction, refreshCounter } = useQuickActions();
@@ -90,7 +91,23 @@ export default function HomeOverview({
   const [istHour, setIstHour] = React.useState(() => getIstHour());
   const greeting = getGreeting(vibe, istHour);
   const [treeOpen, setTreeOpen] = React.useState(false);
-  const [privateHome, setPrivateHome] = React.useState(false);
+  const [privateHome, setPrivateHome] = React.useState<boolean | null>(null);
+  const privacyKey = `kaasu.home-privacy.${userId}`;
+  React.useEffect(() => {
+    try {
+      setPrivateHome(sessionStorage.getItem(privacyKey) === 'hidden');
+    } catch {
+      setPrivateHome(false);
+    }
+  }, [privacyKey]);
+  function changePrivacy(hidden: boolean) {
+    setPrivateHome(hidden);
+    try {
+      sessionStorage.setItem(privacyKey, hidden ? 'hidden' : 'visible');
+    } catch {
+      // The page still honors the choice if browser storage is unavailable.
+    }
+  }
   const [loading, setLoading] = React.useState(!cachedDashboard);
   const [error, setError] = React.useState<string | null>(null);
 
@@ -130,7 +147,8 @@ export default function HomeOverview({
     return () => document.removeEventListener('visibilitychange', resume);
   }, [loadDashboard, refreshCounter]);
 
-  if (loading && !data) {
+  // Do not briefly paint financial amounts while the local privacy preference is read.
+  if (privateHome === null || (loading && !data)) {
     return <HeroTreeSkeleton />;
   }
 
@@ -152,6 +170,7 @@ export default function HomeOverview({
   const overdueTotalCount = data.overdueEmis.length + data.overdueObligations.length;
   const trend = data.monthlyTrend ?? [];
   const hasTrendData = trend.some((m) => m.expensePaise > 0 || m.incomePaise > 0);
+  const trendMaximum = Math.max(1, ...trend.flatMap((m) => [m.incomePaise, m.expensePaise]));
   const liquidAccounts = data.accounts.filter(
     (acc) => !acc.isArchived && acc.type !== 'credit_card' && acc.type !== 'investment',
   );
@@ -163,7 +182,7 @@ export default function HomeOverview({
       <div className="space-y-4">
         <div className="flex items-center justify-between gap-3">
           <h1 className="page-heading">Overview</h1>
-          <Button variant="outline" onClick={() => setPrivateHome(false)}>
+          <Button variant="outline" onClick={() => changePrivacy(false)}>
             <Eye className="h-4 w-4" /> Show amounts
           </Button>
         </div>
@@ -171,8 +190,8 @@ export default function HomeOverview({
           <CardContent className="p-5 space-y-3">
             <h2 className="font-editorial text-xl font-bold">Home amounts hidden</h2>
             <p className="text-sm text-foreground-muted">
-              Your financial details are hidden on this screen only. Other screens still show your
-              records.
+              Your financial details are hidden on Home in this tab, including after navigation or
+              refresh. Other screens still show your records.
             </p>
             <Button onClick={() => openAction('expense')}>Record expense</Button>
           </CardContent>
@@ -183,7 +202,6 @@ export default function HomeOverview({
     <div className="space-y-4 sm:space-y-5">
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 justify-between">
         <div>
-          <p className="cred-kicker mb-1">OVERVIEW · KAASU</p>
           <h1 suppressHydrationWarning className="page-heading [overflow-wrap:anywhere]">
             {greeting}, {firstName}
           </h1>
@@ -195,7 +213,7 @@ export default function HomeOverview({
           <Button
             variant="ghost"
             size="sm"
-            onClick={() => setPrivateHome(true)}
+            onClick={() => changePrivacy(true)}
             aria-label="Hide home amounts"
           >
             <EyeOff className="h-4 w-4" />
@@ -238,9 +256,11 @@ export default function HomeOverview({
       </div>
       {data.generatedAt && (
         <p className="text-xs text-foreground-muted">
-          Last refreshed{' '}
-          {new Date(data.generatedAt).toLocaleTimeString('en-IN', {
+          Ledger snapshot{' '}
+          {new Date(data.generatedAt).toLocaleString('en-IN', {
             timeZone: 'Asia/Kolkata',
+            day: 'numeric',
+            month: 'short',
             hour: 'numeric',
             minute: '2-digit',
           })}{' '}
@@ -262,6 +282,9 @@ export default function HomeOverview({
               </Button>
               <Button variant="outline" onClick={() => openAction('expense')}>
                 Record expense
+              </Button>
+              <Button variant="ghost" asChild>
+                <Link href="/statement-import">Import a statement</Link>
               </Button>
             </div>
           </section>
@@ -370,6 +393,60 @@ export default function HomeOverview({
       </BlurFade>
 
       <CommitmentsList data={data} compact />
+      {typeof data.monthlyBudgetPaise === 'number' && data.monthlyBudgetPaise > 0 && (
+        <Card>
+          <CardHeader>
+            <div>
+              <CardTitle>Monthly spending target</CardTitle>
+              <p className="text-xs text-foreground-secondary mt-1">
+                {data.systemStatus.monthLabel}
+              </p>
+            </div>
+            <Link href="/insights" className="text-xs font-medium text-primary hover:underline">
+              Review spending <ArrowRight className="inline size-3.5" />
+            </Link>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <MoneyDisplay paise={data.currentMonthExpensePaise} className="text-xl" />
+              <span className="text-sm text-foreground-secondary">
+                of <MoneyDisplay paise={data.monthlyBudgetPaise} />
+              </span>
+            </div>
+            <div
+              role="progressbar"
+              aria-label="Monthly spending target used"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={Math.min(
+                100,
+                Math.round((data.currentMonthExpensePaise / data.monthlyBudgetPaise) * 100),
+              )}
+              className="h-1.5 bg-surface-elevated overflow-hidden"
+            >
+              <div
+                className={
+                  data.currentMonthExpensePaise > data.monthlyBudgetPaise
+                    ? 'h-full bg-warning'
+                    : 'h-full bg-foreground'
+                }
+                style={{
+                  width: `${Math.min(100, (data.currentMonthExpensePaise / data.monthlyBudgetPaise) * 100)}%`,
+                }}
+              />
+            </div>
+            <p className="text-xs text-foreground-secondary">
+              <MoneyDisplay
+                paise={Math.abs(data.monthlyBudgetPaise - data.currentMonthExpensePaise)}
+              />{' '}
+              {data.currentMonthExpensePaise > data.monthlyBudgetPaise
+                ? 'above your target'
+                : 'remaining in your target'}{' '}
+              · based on recorded expenses
+            </p>
+          </CardContent>
+        </Card>
+      )}
 
       {/* Independent Receivables & Payables Strip (Never Offset) */}
       <div className="grove-debts">
@@ -715,65 +792,56 @@ export default function HomeOverview({
                       Expenses
                     </span>
                   </div>
-                  <div className="h-48 w-full">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <BarChart
-                        data={trend}
-                        margin={{ top: 6, right: 4, left: 4, bottom: 0 }}
-                        barGap={6}
-                      >
-                        <CartesianGrid
-                          vertical={false}
-                          stroke="hsl(var(--border))"
-                          strokeOpacity={0.75}
-                          strokeDasharray="2 4"
-                        />
-                        <XAxis
-                          dataKey="label"
-                          tick={{ fill: 'hsl(var(--foreground-muted))', fontSize: 10.5 }}
-                          axisLine={false}
-                          tickLine={false}
-                        />
-                        <YAxis
-                          width={46}
-                          tickFormatter={(value) => formatPaiseCompact(Number(value))}
-                          tick={{ fill: 'hsl(var(--foreground-muted))', fontSize: 10 }}
-                          axisLine={false}
-                          tickLine={false}
-                        />
-                        <Tooltip
-                          cursor={{ fill: 'hsl(var(--foreground) / 0.05)' }}
-                          formatter={(value: number, name: string) => [
-                            formatPaise(Number(value)),
-                            name === 'incomePaise' ? 'Income' : 'Expenses',
-                          ]}
-                          contentStyle={{
-                            backgroundColor: 'hsl(var(--surface))',
-                            borderColor: 'hsl(var(--border-strong))',
-                            borderRadius: '0px',
-                            fontSize: '12px',
-                            color: 'hsl(var(--foreground))',
-                          }}
-                        />
-                        <Bar
-                          dataKey="incomePaise"
-                          name="incomePaise"
-                          fill="hsl(var(--chart-1))"
-                          radius={[0, 0, 0, 0]}
-                          maxBarSize={22}
-                          isAnimationActive={false}
-                        />
-                        <Bar
-                          dataKey="expensePaise"
-                          name="expensePaise"
-                          fill="hsl(var(--chart-2))"
-                          radius={[0, 0, 0, 0]}
-                          maxBarSize={22}
-                          isAnimationActive={false}
-                        />
-                      </BarChart>
-                    </ResponsiveContainer>
+                  <div aria-hidden="true" className="grid grid-cols-[auto_minmax(0,1fr)] gap-3">
+                    <div className="flex flex-col justify-between py-1 pb-6 text-[10px] tabular-nums text-foreground-muted">
+                      <span>{formatPaiseCompact(trendMaximum)}</span>
+                      <span>{formatPaiseCompact(0)}</span>
+                    </div>
+                    <div className="grid grid-cols-6 gap-2">
+                      {trend.map((m) => {
+                        return (
+                          <div key={m.monthKey} className="min-w-0 space-y-1.5">
+                            <div className="flex h-36 items-end justify-center gap-1 border-b border-border">
+                              <div
+                                className="w-full max-w-5 bg-foreground"
+                                style={{ height: (m.incomePaise / trendMaximum) * 100 + '%' }}
+                              />
+                              <div
+                                className="w-full max-w-5 bg-chart-2"
+                                style={{ height: (m.expensePaise / trendMaximum) * 100 + '%' }}
+                              />
+                            </div>
+                            <p className="text-center text-[10px] text-foreground-secondary truncate">
+                              {m.label}
+                            </p>
+                          </div>
+                        );
+                      })}
+                    </div>
                   </div>
+                  <details className="border-t border-divider pt-2">
+                    <summary className="cursor-pointer text-xs font-medium text-foreground-secondary py-2">
+                      View monthly amounts
+                    </summary>
+                    <dl className="divide-y divide-divider">
+                      {trend.map((m) => (
+                        <div
+                          key={m.monthKey}
+                          className="flex flex-wrap items-center justify-between gap-2 py-2 text-xs"
+                        >
+                          <dt className="font-medium">{m.label}</dt>
+                          <dd className="flex flex-wrap gap-x-3 gap-y-1">
+                            <span>
+                              Income <MoneyDisplay paise={m.incomePaise} />
+                            </span>
+                            <span>
+                              Expenses <MoneyDisplay paise={m.expensePaise} />
+                            </span>
+                          </dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </details>
                 </div>
               )}
             </CardContent>

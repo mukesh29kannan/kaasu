@@ -27,7 +27,7 @@ import { MoneyDisplay } from '@/components/ui/money-display';
 import { ErrorState, ListSkeleton } from '@/components/ui/states';
 import { useQuickActions } from '@/components/layout/quick-action-context';
 import { useKaasuVibe } from '@/lib/copy/use-kaasu-vibe';
-import { apiFetch, invalidateApiCache, readCachedGet } from '@/lib/api/client';
+import { apiFetch, resetApiSession, readCachedGet } from '@/lib/api/client';
 import { paiseToRupeeString } from '@/lib/money/paise';
 import type { UserSettingsDTO } from '@/services/settings.service';
 import type { AccountDTO, CategoryDTO, ThemePreference } from '@/types/finance';
@@ -206,7 +206,7 @@ export default function SettingsPage() {
     if (!confirmed) return;
     try {
       await apiFetch('/api/settings/revoke-sessions', { method: 'POST' });
-      invalidateApiCache();
+      resetApiSession();
       toast.success('All sessions revoked');
       signOut({ callbackUrl: '/login' });
     } catch (err) {

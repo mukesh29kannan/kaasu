@@ -14,6 +14,8 @@ import {
   validateHolding,
   identity,
   parseHoldings,
+  portfolioImportPlan,
+  mergePortfolioImport,
   summarizePortfolio,
   type HoldingInput,
   type PortfolioDTO,
@@ -29,7 +31,8 @@ export default function WealthScreen() {
     [index, setIndex] = React.useState<number | null>(null),
     [csv, setCsv] = React.useState(''),
     [importing, setImporting] = React.useState(false),
-    [preview, setPreview] = React.useState<HoldingInput[]>([]);
+    [preview, setPreview] = React.useState<HoldingInput[]>([]),
+    [selected, setSelected] = React.useState<string[]>([]);
   const [issues, setIssues] = React.useState<string[]>([]);
   const generation = React.useRef(0);
   const load = React.useCallback(async () => {
@@ -38,7 +41,13 @@ export default function WealthScreen() {
     setError('');
     try {
       const next = await apiFetch<PortfolioDTO>('/api/wealth');
-      if (id === generation.current) setData(next);
+      if (id === generation.current) {
+        setData(next);
+        setDraft(null);
+        setPreview([]);
+        setSelected([]);
+        setStatus('');
+      }
     } catch (e) {
       if (id === generation.current)
         setError(e instanceof Error ? e.message : 'Unable to load portfolio.');
@@ -52,14 +61,14 @@ export default function WealthScreen() {
       generation.current++;
     };
   }, [load]);
-  const save = async (holdings: HoldingInput[]) => {
+  const save = async (holdings: HoldingInput[], mode: 'replace' | 'import' = 'replace') => {
     if (!data || busy) return false;
     setBusy(true);
     setError('');
     try {
       const next = await apiFetch<PortfolioDTO>('/api/wealth', {
         method: 'PUT',
-        body: JSON.stringify({ revision: data.revision, holdings }),
+        body: JSON.stringify({ revision: data.revision, holdings, mode }),
       });
       setData(next);
       setStatus('Portfolio saved.');
@@ -72,6 +81,7 @@ export default function WealthScreen() {
     }
   };
   const summary = data ? summarizePortfolio(data.holdings) : null;
+  const importPlan = portfolioImportPlan(data?.holdings ?? [], preview);
   const action = (label: string, fn: () => void, disabled = false) => (
     <Pressable
       accessibilityRole="button"
@@ -122,7 +132,14 @@ export default function WealthScreen() {
       <ScrollView
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{ padding: 16, gap: 14 }}
-        refreshControl={<RefreshControl refreshing={busy} onRefresh={() => void load()} />}
+        refreshControl={
+          <RefreshControl
+            refreshing={busy}
+            onRefresh={() => {
+              if (!busy) void load();
+            }}
+          />
+        }
       >
         <Text style={{ color: colors.inkSecondary }}>
           Recorded investment snapshots, not live market quotes. Cash and investments stay separate.
@@ -142,6 +159,15 @@ export default function WealthScreen() {
             <Text style={{ color: colors.inkSecondary }}>
               {summary.valued} of {data.holdings.length} holdings valued
             </Text>
+            {summary.oldestValuation && (
+              <Text style={{ color: colors.inkSecondary }}>
+                Valuations as of {summary.oldestValuation}
+                {summary.newestValuation !== summary.oldestValuation
+                  ? ` – ${summary.newestValuation}`
+                  : ''}
+                . Mixed dates may not reflect a single day's portfolio value.
+              </Text>
+            )}
             <Text style={{ color: colors.ink }}>
               Unrealized change:{' '}
               {summary.comparable ? formatPaise(summary.gain, { showSign: true }) : '—'} (
@@ -237,6 +263,7 @@ export default function WealthScreen() {
               onChangeText={(v) => {
                 setCsv(v);
                 setPreview([]);
+                setSelected([]);
                 setIssues([]);
               }}
               style={{
@@ -254,6 +281,11 @@ export default function WealthScreen() {
                 try {
                   const p = parseHoldings(csv);
                   setPreview(p.holdings);
+                  setSelected(
+                    portfolioImportPlan(data?.holdings ?? [], p.holdings)
+                      .filter((item) => !item.blockedReason)
+                      .map((item) => identity(item.holding)),
+                  );
                   setIssues(p.issues.map((i) => 'Row ' + i.row + ': ' + i.message));
                   setError('');
                 } catch (e) {
@@ -267,24 +299,61 @@ export default function WealthScreen() {
                 {i}
               </Text>
             ))}
-            {preview.map((h) => (
-              <Text key={identity(h)} style={{ color: colors.ink }}>
-                {h.name} · {h.source} · {h.valueRupees || 'Unvalued'} · {h.asOf}
-              </Text>
-            ))}
-            {preview.length
-              ? action('Confirm ' + preview.length + ' holdings', async () => {
-                  const map = new Map(data?.holdings.map((h) => [identity(h), h]));
-                  for (const h of preview) map.set(identity(h), h);
-                  if (await save([...map.values()])) {
-                    setImporting(false);
-                    setCsv('');
-                    setPreview([]);
+            {importPlan.map(({ holding: h, previous, blockedReason }) => {
+              const checked = selected.includes(identity(h));
+              return (
+                <Pressable
+                  key={identity(h)}
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked, disabled: !!blockedReason || busy }}
+                  disabled={busy || !!blockedReason}
+                  onPress={() =>
+                    setSelected((prev) =>
+                      checked ? prev.filter((id) => id !== identity(h)) : [...prev, identity(h)],
+                    )
                   }
-                })
+                  style={{
+                    padding: 10,
+                    minHeight: 44,
+                    borderWidth: 1,
+                    borderColor: checked ? colors.ink : colors.border,
+                  }}
+                >
+                  <Text style={{ color: colors.ink }}>
+                    {checked ? '✓ ' : ''}
+                    {h.name} · {h.source} · {h.valueRupees || 'Unvalued'} · {h.asOf}
+                  </Text>
+                  <Text style={{ color: colors.inkSecondary }}>
+                    {previous ? 'Update existing' : 'New holding'}
+                  </Text>
+                  {blockedReason && <Text style={{ color: colors.warning }}>{blockedReason}</Text>}
+                </Pressable>
+              );
+            })}
+            {preview.length
+              ? action(
+                  'Confirm ' + selected.length + ' holdings',
+                  async () => {
+                    if (!data) return;
+                    try {
+                      const holdings = preview.filter((h) => selected.includes(identity(h)));
+                      mergePortfolioImport(data.holdings, holdings);
+                      if (await save(holdings, 'import')) {
+                        setImporting(false);
+                        setCsv('');
+                        setPreview([]);
+                        setSelected([]);
+                      }
+                    } catch (e) {
+                      setError(e instanceof Error ? e.message : 'Unable to merge holdings.');
+                    }
+                  },
+                  !selected.length,
+                )
               : null}
             <Text style={{ color: colors.inkSecondary }}>
-              Matching holdings are updated. Others are kept.
+              Selected matching holdings are updated. Older or missing values cannot replace newer
+              known valuations. Other holdings are kept.
             </Text>
           </CredCard>
         ) : null}

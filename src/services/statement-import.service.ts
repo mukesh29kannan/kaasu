@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { TransactionModel } from '@/models/Transaction';
 import { AccountModel } from '@/models/Account';
+import { CategoryModel } from '@/models/Category';
+import { statementReviewReason } from '@/lib/imports/table';
 import { connectDB, withDbTransaction } from '@/lib/db/mongoose';
 import { AppError, ConflictError, NotFoundError } from '@/lib/db/errors';
 import {
@@ -20,6 +22,7 @@ const rowSchema = z.object({
   amountRupees: rupeeAmountStringSchema,
   description: z.string().trim().min(1).max(200),
   occurrence: z.number().int().min(1).max(200),
+  categoryId: objectIdSchema.optional(),
   allowPossibleDuplicate: z.boolean().optional(),
 });
 export const statementImportSchema = z.object({
@@ -60,6 +63,19 @@ async function inspect(userId: string, input: Input) {
   }));
   if (new Set(rows.map((r) => r.fingerprint)).size !== rows.length)
     throw new AppError('Duplicate import identities.');
+  const categoryIds = [...new Set(rows.flatMap((r) => (r.categoryId ? [r.categoryId] : [])))];
+  if (categoryIds.length) {
+    const categories = await CategoryModel.find({
+      userId,
+      _id: { $in: categoryIds },
+      isArchived: false,
+    })
+      .select('kind')
+      .lean();
+    const kinds = new Map(categories.map((c) => [c._id.toString(), c.kind]));
+    if (rows.some((r) => r.categoryId && kinds.get(r.categoryId) !== r.type))
+      throw new AppError('Select an active category matching each transaction type.');
+  }
   const ordered = rows.map((r) => r.date).sort();
   const min = getDayBoundsInTz(parseDateInputIST(ordered[0]!)).start;
   const max = getDayBoundsInTz(parseDateInputIST(ordered[ordered.length - 1]!)).end;
@@ -91,6 +107,11 @@ async function inspect(userId: string, input: Input) {
     rows: rows.map((r) => ({
       ...r,
       alreadyImported: imported.has(r.fingerprint),
+      reviewReason: statementReviewReason(r.description),
+      blockedReason:
+        account.type === 'credit_card' && r.type === 'income'
+          ? 'Card credits are usually payments or refunds. Record them separately, not as income.'
+          : undefined,
       possibleDuplicate:
         possible.has(r.date + '|' + r.amountPaise) ||
         rows.filter((x) => x.date === r.date && x.amountPaise === r.amountPaise).length > 1,
@@ -100,10 +121,12 @@ async function inspect(userId: string, input: Input) {
 export async function previewStatement(userId: string, input: Input) {
   await connectDB();
   const { rows } = await inspect(userId, input);
-  return rows.map(({ row, alreadyImported, possibleDuplicate }) => ({
+  return rows.map(({ row, alreadyImported, possibleDuplicate, reviewReason, blockedReason }) => ({
     row,
     alreadyImported,
     possibleDuplicate,
+    ...(reviewReason ? { reviewReason } : {}),
+    ...(blockedReason ? { blockedReason } : {}),
   }));
 }
 export async function importStatement(userId: string, input: Input) {
@@ -112,6 +135,10 @@ export async function importStatement(userId: string, input: Input) {
   return withDbTransaction(async (session) => {
     const { account, rows } = await inspect(userId, input);
     const pending = rows.filter((r) => !r.alreadyImported);
+    if (pending.some((r) => r.blockedReason))
+      throw new AppError(
+        'Card credits cannot be imported as income. Record the appropriate payment or adjustment separately.',
+      );
     if (pending.some((r) => r.possibleDuplicate && !r.allowPossibleDuplicate))
       throw new ConflictError('A possible duplicate needs review. Preview the statement again.');
     if (!pending.length) return { imported: 0, skipped: rows.length };
@@ -124,6 +151,7 @@ export async function importStatement(userId: string, input: Input) {
         userId,
         accountId: account._id,
         type: r.type,
+        categoryId: r.categoryId,
         amountPaise: r.amountPaise,
         date: parseDateInputIST(r.date),
         description: r.description,

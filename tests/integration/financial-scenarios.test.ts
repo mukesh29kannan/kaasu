@@ -7,6 +7,7 @@ import { connectDB, resetMongooseCacheForTests, withDbTransaction } from '@/lib/
 import { UserModel } from '@/models/User';
 import { updateAccount, createAccount } from '@/services/account.service';
 import { AccountModel } from '@/models/Account';
+import { CategoryModel } from '@/models/Category';
 import { initializeUserWorkspace } from '@/services/defaults.service';
 import { createPerson, getPersonDetail } from '@/services/person.service';
 import { createObligation, recordRepayment } from '@/services/obligation.service';
@@ -837,5 +838,126 @@ describe('KAASU End-to-End Financial Scenarios (MongoDB Replica Set ACID)', () =
       (await getDashboardSummary(userId)).accounts.find((a) => a.id === card.id)
         ?.currentBalancePaise,
     ).toBe(-500000);
+  });
+  it('validates import categories and refuses card credits as income before ledger mutation', async () => {
+    const { userId, accountId } = await seedTestUser('categorized-import@kaasu.test', 100000);
+    const other = await seedTestUser('categorized-other@kaasu.test');
+    const category = await CategoryModel.findOne({ userId, kind: 'expense' });
+    const foreign = await CategoryModel.findOne({ userId: other.userId, kind: 'expense' });
+    const incomeCategory = await CategoryModel.findOne({ userId, kind: 'income' });
+    const row = {
+      row: 2,
+      date: '2026-01-02',
+      type: 'expense' as const,
+      amountRupees: '25.15',
+      description: 'Groceries',
+      occurrence: 1,
+    };
+    for (const invalid of [foreign, incomeCategory]) {
+      await expect(
+        importStatement(userId, {
+          accountId,
+          rows: [{ ...row, categoryId: invalid!._id.toString() }],
+        }),
+      ).rejects.toThrow(/category/);
+    }
+    expect((await AccountModel.findById(accountId))!.currentBalancePaise).toBe(100000);
+    await importStatement(userId, {
+      accountId,
+      rows: [{ ...row, categoryId: category!._id.toString() }],
+    });
+    expect(
+      (
+        await TransactionModel.findOne({ userId, description: 'Groceries' })
+      )?.categoryId?.toString(),
+    ).toBe(category!._id.toString());
+    expect((await AccountModel.findById(accountId))!.currentBalancePaise).toBe(97485);
+    const card = await createAccount(userId, {
+      name: 'Credit card',
+      type: 'credit_card',
+      openingBalanceRupees: '-1000',
+    });
+    const input = {
+      accountId: card.id,
+      rows: [{ ...row, description: 'Card payment', type: 'income' as const }],
+    };
+    expect((await previewStatement(userId, input))[0]).toMatchObject({
+      blockedReason: expect.any(String),
+      reviewReason: expect.any(String),
+    });
+    await expect(importStatement(userId, input)).rejects.toThrow(/Card credits/);
+    expect((await AccountModel.findById(card.id))!.currentBalancePaise).toBe(-100000);
+  });
+  it('merges selected portfolio snapshots server-side without overwriting newer valuations', async () => {
+    const { userId } = await seedTestUser('portfolio-plan@kaasu.test');
+    const holding = {
+      name: 'Fund',
+      kind: 'mutual_fund' as const,
+      source: 'Folio',
+      identifier: '',
+      units: '',
+      costRupees: '100.00',
+      valueRupees: '120.00',
+      asOf: '2026-01-03',
+    };
+    const other = { ...holding, name: 'Other fund' };
+    await savePortfolio(userId, { revision: 0, holdings: [holding, other] });
+    await expect(
+      savePortfolio(userId, {
+        revision: 1,
+        mode: 'import',
+        holdings: [{ ...holding, asOf: '2026-01-01' }],
+      }),
+    ).rejects.toThrow(/newer/);
+    const result = await savePortfolio(userId, {
+      revision: 1,
+      mode: 'import',
+      holdings: [{ ...holding, valueRupees: '130.00', asOf: '2026-01-04' }],
+    });
+    expect(result.revision).toBe(2);
+    expect(result.holdings).toMatchObject([
+      { ...holding, valueRupees: '130.00', asOf: '2026-01-04' },
+      other,
+    ]);
+    await expect(
+      savePortfolio(userId, { revision: 1, mode: 'import', holdings: [holding] }),
+    ).rejects.toThrow(/changed/);
+  });
+  it('keeps dashboard month and budget correct at the IST boundary, and aligns custom month buckets', async () => {
+    const { userId, accountId } = await seedTestUser('calendar-report@kaasu.test');
+    await updateUserSettings(userId, { monthlyBudgetRupees: '2500' });
+    for (const [date, amountRupees] of [
+      ['2026-01-02', '20'],
+      ['2026-01-29', '90'],
+      ['2026-02-02', '30'],
+      ['2026-02-25', '80'],
+    ]) {
+      await createStandaloneTransaction(userId, {
+        type: 'expense',
+        accountId,
+        date: date!,
+        amountRupees: amountRupees!,
+        description: 'Test expense',
+      });
+    }
+    const dashboard = await getDashboardSummary(userId, new Date('2026-01-31T18:31:00Z'));
+    expect(dashboard.systemStatus.monthLabel).toBe('February 2026');
+    expect(dashboard.monthlyBudgetPaise).toBe(250000);
+    const report = await getAnalyticsReport(
+      userId,
+      { startDate: '2026-01-01', endDate: '2026-02-28' },
+      new Date('2026-02-02T12:00:00Z'),
+    );
+    expect(report.monthlyComparison.map((m) => [m.monthKey, m.expensePaise])).toEqual([
+      ['2026-01', 11000],
+      ['2026-02', 11000],
+    ]);
+    expect(report.totals.expensePaise).toBe(22000);
+    expect(report.monthOverMonth).toMatchObject({
+      currentExpensePaise: 3000,
+      previousExpensePaise: 2000,
+      comparisonThroughDay: 2,
+      expenseDeltaPaise: 1000,
+    });
   });
 });

@@ -9,7 +9,14 @@ async function AuthenticatedOverview() {
   const session = await getDashboardSession();
   if (!session) redirect('/login');
   const data = await getDashboardSummary(session.userId).catch(() => null);
-  return <HomeOverview initialData={data} initialName={session.name} />;
+  return (
+    <HomeOverview
+      key={session.userId}
+      initialData={data}
+      initialName={session.name}
+      userId={session.userId}
+    />
+  );
 }
 
 export default function HomePage() {

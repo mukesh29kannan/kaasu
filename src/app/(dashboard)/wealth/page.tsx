@@ -13,6 +13,8 @@ import {
   emptyHolding,
   identity,
   parseHoldings,
+  portfolioImportPlan,
+  mergePortfolioImport,
   summarizePortfolio,
   validateHolding,
   type HoldingInput,
@@ -29,6 +31,7 @@ export default function WealthPage() {
   const [importOpen, setImportOpen] = useState(false);
   const [csv, setCsv] = useState('');
   const [preview, setPreview] = useState<HoldingInput[]>([]);
+  const [selected, setSelected] = useState<string[]>([]);
   const [issues, setIssues] = useState<ImportIssue[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -39,6 +42,11 @@ export default function WealthPage() {
     setError('');
     try {
       setPortfolio(await apiFetch<PortfolioDTO>('/api/wealth'));
+      // Revisions and row indexes may change on reload. Never apply an old draft to a new row.
+      setForm(false);
+      setPreview([]);
+      setSelected([]);
+      setStatus('');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Unable to load holdings.');
     } finally {
@@ -49,10 +57,11 @@ export default function WealthPage() {
     void load();
   }, []);
   const summary = portfolio ? summarizePortfolio(portfolio.holdings) : null;
+  const importPlan = portfolioImportPlan(portfolio?.holdings ?? [], preview);
   function field(key: keyof HoldingInput, value: string) {
     setDraft((d) => ({ ...d, [key]: value }));
   }
-  async function save(holdings: HoldingInput[]) {
+  async function save(holdings: HoldingInput[], mode: 'replace' | 'import' = 'replace') {
     if (!portfolio || busy) return false;
     setBusy(true);
     setError('');
@@ -60,7 +69,7 @@ export default function WealthPage() {
     try {
       const next = await apiFetch<PortfolioDTO>('/api/wealth', {
         method: 'PUT',
-        body: JSON.stringify({ revision: portfolio.revision, holdings }),
+        body: JSON.stringify({ revision: portfolio.revision, holdings, mode }),
       });
       setPortfolio(next);
       setStatus('Portfolio saved.');
@@ -83,20 +92,21 @@ export default function WealthPage() {
     setStatus('');
     setError('');
     setPreview([]);
+    setSelected([]);
     setIssues([]);
     try {
       const result = parseHoldings(csv);
       setIssues(result.issues);
       setPreview(result.holdings);
+      setSelected(
+        portfolioImportPlan(portfolio?.holdings ?? [], result.holdings)
+          .filter((item) => !item.blockedReason)
+          .map((item) => identity(item.holding)),
+      );
       if (!result.holdings.length) throw new Error('No valid holdings found.');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Unable to read CSV.');
     }
-  }
-  function merged() {
-    const map = new Map(portfolio?.holdings.map((h) => [identity(h), h]));
-    for (const h of preview) map.set(identity(h), h);
-    return [...map.values()];
   }
   function download() {
     const a = document.createElement('a');
@@ -164,6 +174,15 @@ export default function WealthPage() {
               {summary.valued} of {portfolio.holdings.length} holdings have recorded values. Cash
               accounts and this portfolio are separate.
             </p>
+            {summary.oldestValuation && (
+              <p className="text-xs text-foreground-secondary mt-1">
+                Valuations as of {summary.oldestValuation}
+                {summary.newestValuation !== summary.oldestValuation
+                  ? ` – ${summary.newestValuation}`
+                  : ''}
+                . Mixed dates may not reflect a single day&apos;s portfolio value.
+              </p>
+            )}
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 border-t border-divider pt-4">
             <div>
@@ -309,8 +328,10 @@ export default function WealthPage() {
               onChange={async (e) => {
                 const f = e.target.files?.[0];
                 if (f) {
+                  setBusy(true);
                   setError('');
                   setPreview([]);
+                  setSelected([]);
                   setIssues([]);
                   try {
                     if (f.size > 350000) throw new Error('Use a file under 350 KB.');
@@ -319,6 +340,7 @@ export default function WealthPage() {
                     setError(e instanceof Error ? e.message : 'Cannot read file.');
                   } finally {
                     e.target.value = '';
+                    setBusy(false);
                   }
                 }
               }}
@@ -334,6 +356,7 @@ export default function WealthPage() {
               onChange={(e) => {
                 setCsv(e.target.value);
                 setPreview([]);
+                setSelected([]);
                 setIssues([]);
               }}
               placeholder="name,kind,source,identifier,units,cost,value,as_of"
@@ -354,38 +377,58 @@ export default function WealthPage() {
           )}
           {preview.length > 0 && (
             <div className="space-y-3 border-t border-divider pt-4">
-              <h3 className="font-semibold">{preview.length} holdings ready</h3>
+              <h3 className="font-semibold">{selected.length} holdings ready</h3>
               <p className="text-sm text-foreground-secondary">
-                Matching source and identifier will be updated. Other holdings are retained, never
-                silently removed.
+                Select the holdings to update. Older or missing valuations never replace known newer
+                snapshots. Other holdings are retained.
               </p>
-              {preview.map((h) => (
-                <div
+              {importPlan.map(({ holding: h, previous, blockedReason }) => (
+                <label
                   key={identity(h)}
-                  className="flex justify-between gap-3 border-b border-divider pb-2 text-sm"
+                  className="flex items-start gap-3 border-b border-divider pb-2 text-sm"
                 >
-                  <span className="min-w-0 break-words">
+                  <input
+                    type="checkbox"
+                    className="mt-1 size-4 shrink-0 accent-foreground"
+                    disabled={busy || !!blockedReason}
+                    checked={selected.includes(identity(h))}
+                    onChange={(e) =>
+                      setSelected((prev) =>
+                        e.target.checked
+                          ? [...prev, identity(h)]
+                          : prev.filter((id) => id !== identity(h)),
+                      )
+                    }
+                  />
+                  <span className="min-w-0 flex-1 break-words">
                     {h.name} · {h.source}
                     <br />
                     <span className="text-xs text-foreground-secondary">
-                      {portfolio.holdings.some((p) => identity(p) === identity(h))
-                        ? 'Update existing'
-                        : 'New holding'}{' '}
-                      {h.asOf}
+                      {previous ? 'Update existing' : 'New holding'} {h.asOf}
                     </span>
+                    {blockedReason && (
+                      <span className="block text-xs text-warning">{blockedReason}</span>
+                    )}
                   </span>
                   <span className="font-mono shrink-0">
                     {h.valueRupees ? '₹' + h.valueRupees : 'Unvalued'}
                   </span>
-                </div>
+                </label>
               ))}
               <Button
-                disabled={busy}
+                disabled={busy || !selected.length}
                 onClick={async () => {
-                  if (await save(merged())) {
-                    setImportOpen(false);
-                    setPreview([]);
-                    setCsv('');
+                  try {
+                    const holdings = preview.filter((h) => selected.includes(identity(h)));
+                    mergePortfolioImport(portfolio.holdings, holdings);
+                    if (await save(holdings, 'import')) {
+                      setImportOpen(false);
+                      setPreview([]);
+                      setSelected([]);
+                      setCsv('');
+                    }
+                  } catch (e) {
+                    setError(e instanceof Error ? e.message : 'Unable to merge holdings.');
                   }
                 }}
               >

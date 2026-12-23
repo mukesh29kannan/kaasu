@@ -1,10 +1,18 @@
 import { describe, it, expect } from 'vitest';
-import { parseStatement, normalMoney, readTable } from '@/lib/imports/table';
+import {
+  parseStatement,
+  normalMoney,
+  readTable,
+  statementReviewReason,
+  summarizeStatementSelection,
+} from '@/lib/imports/table';
 import {
   parseHoldings,
   summarizePortfolio,
   validateHolding,
   emptyHolding,
+  portfolioImportPlan,
+  mergePortfolioImport,
 } from '@/lib/imports/portfolio';
 import { parseStatement as nativeParse } from '../../mobile/src/lib/imports/table';
 import { parseHoldings as nativeHoldings } from '../../mobile/src/lib/imports/portfolio';
@@ -64,5 +72,40 @@ describe('free local statement and holdings import', () => {
     expect(p.holdings).toHaveLength(1);
     expect(p.issues).toHaveLength(1);
     expect(summarizePortfolio(p.holdings)).toMatchObject({ valued: 1, gain: -1000, knownValue: 0 });
+  });
+  it('summarizes selected statement amounts without counting excluded rows', () => {
+    const { rows } = parseStatement(
+      'date,description,type,amount\n2026-01-01,Salary,income,500.50\n2026-01-01,Tea,expense,10.25\n2026-01-02,Card payment,expense,42',
+    );
+    expect(summarizeStatementSelection(rows, [2, 3])).toEqual({
+      incomePaise: 50050,
+      expensePaise: 1025,
+      deltaPaise: 49025,
+    });
+    expect(statementReviewReason(rows[2]!.description)).toBeDefined();
+    expect(statementReviewReason('UPI Grocery')).toBeUndefined();
+  });
+  it('keeps newer portfolio valuations, supports selected additions, and reports valuation dates', () => {
+    const holding = validateHolding({
+      ...emptyHolding(),
+      name: 'Fund',
+      source: 'Folio',
+      valueRupees: '120',
+      asOf: '2026-12-01',
+    });
+    const outdated = { ...holding, asOf: '2026-11-01', valueRupees: '100.00' };
+    const missing = { ...holding, valueRupees: '', asOf: '' };
+    const fresh = { ...holding, asOf: '2026-12-02', valueRupees: '130.00' };
+    const other = { ...holding, name: 'Other', asOf: '2026-10-01' };
+    expect(
+      portfolioImportPlan([holding], [outdated, missing]).every((item) => item.blockedReason),
+    ).toBe(true);
+    expect(() => mergePortfolioImport([holding], [outdated])).toThrow(/newer/);
+    const merged = mergePortfolioImport([holding, other], [fresh]);
+    expect(merged).toEqual([fresh, other]);
+    expect(summarizePortfolio(merged)).toMatchObject({
+      oldestValuation: '2026-10-01',
+      newestValuation: '2026-12-02',
+    });
   });
 });

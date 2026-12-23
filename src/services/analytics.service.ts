@@ -4,6 +4,7 @@ import { AccountModel } from '@/models/Account';
 import { TransactionModel } from '@/models/Transaction';
 import { CategoryModel } from '@/models/Category';
 import { connectDB } from '@/lib/db/mongoose';
+import { AppError } from '@/lib/db/errors';
 import { addPaise } from '@/lib/money/paise';
 import {
   calculateExpenseTotal,
@@ -16,6 +17,7 @@ import {
   getDayBoundsInTz,
   getMonthBoundsInTz,
   getRecentMonthKeys,
+  getRangeMonthKeys,
   parseDateInputIST,
   toISODateIST,
   toYearMonthIST,
@@ -87,6 +89,9 @@ export interface AnalyticsDTO {
   monthOverMonth: {
     currentMonthLabel: string;
     previousMonthLabel: string;
+    /** Current and prior calendar month compared through equivalent elapsed days. */
+    comparisonThroughDay?: number;
+    previousComparisonThroughDay?: number;
     currentExpensePaise: number;
     previousExpensePaise: number;
     expenseDeltaPaise: number;
@@ -146,9 +151,9 @@ export async function getAnalyticsReport(
   const userObjId = new mongoose.Types.ObjectId(userId);
   const months = Math.min(24, Math.max(1, options.months ?? 6));
 
-  const monthKeys = getRecentMonthKeys(months, now, DEFAULT_TIMEZONE);
-  const firstMonth = monthKeys[0]!;
-  const lastMonth = monthKeys[monthKeys.length - 1]!;
+  const defaultMonths = getRecentMonthKeys(months, now, DEFAULT_TIMEZONE);
+  const firstMonth = defaultMonths[0]!;
+  const lastMonth = defaultMonths[defaultMonths.length - 1]!;
 
   const rangeStart = options.startDate
     ? getDayBoundsInTz(parseDateInputIST(options.startDate)).start
@@ -156,6 +161,13 @@ export async function getAnalyticsReport(
   const rangeEnd = options.endDate
     ? getDayBoundsInTz(parseDateInputIST(options.endDate)).end
     : getMonthBoundsInTz(lastMonth.year, lastMonth.month, DEFAULT_TIMEZONE).end;
+
+  let monthKeys: ReturnType<typeof getRangeMonthKeys>;
+  try {
+    monthKeys = getRangeMonthKeys(rangeStart, rangeEnd, DEFAULT_TIMEZONE);
+  } catch (error) {
+    throw new AppError(error instanceof Error ? error.message : 'Invalid report range.');
+  }
 
   const recentTwoMonths = getRecentMonthKeys(2, now, DEFAULT_TIMEZONE);
   const prevMonthMeta = recentTwoMonths[0]!;
@@ -171,17 +183,21 @@ export async function getAnalyticsReport(
     DEFAULT_TIMEZONE,
   );
 
-  const queryStart = rangeStart.getTime() <= prevMonthStart.getTime() ? rangeStart : prevMonthStart;
-  const queryEnd =
-    rangeEnd.getTime() >= currMonthBounds.end.getTime() ? rangeEnd : currMonthBounds.end;
-
   const [allTxDocs, categoryDocs, accountDocs, obligations, loansOverview] = await dbAll([
     () =>
       TransactionModel.find({
         userId: userObjId,
-        date: { $gte: queryStart, $lte: queryEnd },
+        // Fetch only the selected period and the current comparison window, not every
+        // intervening year when a user reviews an older date range.
+        $or: [
+          { date: { $gte: rangeStart, $lte: rangeEnd } },
+          { date: { $gte: prevMonthStart, $lte: currMonthBounds.end } },
+        ],
         isReversed: false,
       })
+        .select(
+          'type amountPaise date description accountId categoryId interestComponentPaise isReversed reversesTransactionId',
+        )
         .sort({ date: 1 })
         .lean(),
     () => CategoryModel.find({ userId: userObjId }).select('name color kind').lean(),
@@ -343,6 +359,13 @@ export async function getAnalyticsReport(
   );
 
   // --- Month-over-Month (current IST month vs previous IST month) ---
+  const zonedNow = toZonedDate(now, DEFAULT_TIMEZONE);
+  const daysInMonth = new Date(currMonthMeta.year, currMonthMeta.month, 0).getDate();
+  const daysElapsed = Math.min(daysInMonth, Math.max(1, zonedNow.getDate()));
+  const previousComparisonThroughDay = Math.min(
+    daysElapsed,
+    new Date(prevMonthMeta.year, prevMonthMeta.month, 0).getDate(),
+  );
   let currMonthIncomePaise = 0;
   let currMonthExpensePaise = 0;
   let prevMonthIncomePaise = 0;
@@ -368,6 +391,8 @@ export async function getAnalyticsReport(
     const isCurr = mk === currMonthMeta.key;
     const isPrev = mk === prevMonthMeta.key;
     if (!isCurr && !isPrev) continue;
+    const day = toZonedDate(tx.date, DEFAULT_TIMEZONE).getDate();
+    if (day > (isCurr ? daysElapsed : previousComparisonThroughDay)) continue;
 
     if (tx.type === 'income') {
       if (isCurr) currMonthIncomePaise = addPaise(currMonthIncomePaise, tx.amountPaise);
@@ -417,9 +442,6 @@ export async function getAnalyticsReport(
   const incomeDeltaPaise = currMonthIncomePaise - prevMonthIncomePaise;
 
   // --- Cashflow Forecast (projected end of current IST month) ---
-  const zonedNow = toZonedDate(now, DEFAULT_TIMEZONE);
-  const daysInMonth = new Date(currMonthMeta.year, currMonthMeta.month, 0).getDate();
-  const daysElapsed = Math.min(daysInMonth, Math.max(1, zonedNow.getDate()));
   const daysRemaining = Math.max(0, daysInMonth - daysElapsed);
 
   const serializedAccounts = accountDocs.map((a) => serializeAccount(a));
@@ -503,7 +525,7 @@ export async function getAnalyticsReport(
 
   return {
     period: {
-      months,
+      months: monthKeys.length,
       startDate: toISODateIST(rangeStart, DEFAULT_TIMEZONE),
       endDate: toISODateIST(rangeEnd, DEFAULT_TIMEZONE),
       timezone: DEFAULT_TIMEZONE,
@@ -539,6 +561,8 @@ export async function getAnalyticsReport(
     monthOverMonth: {
       currentMonthLabel: currMonthMeta.label,
       previousMonthLabel: prevMonthMeta.label,
+      comparisonThroughDay: daysElapsed,
+      previousComparisonThroughDay,
       currentExpensePaise: currMonthExpensePaise,
       previousExpensePaise: prevMonthExpensePaise,
       expenseDeltaPaise,

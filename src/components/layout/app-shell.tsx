@@ -31,7 +31,7 @@ import { useQuickActions } from './quick-action-context';
 import { CommandPalette } from './command-palette';
 import { QuickActionModals } from './quick-action-modals';
 import { Dialog, DialogTrigger, SheetDialogContent } from '@/components/ui/dialog';
-import { apiFetch, invalidateApiCache } from '@/lib/api/client';
+import { apiFetch, resetApiSession } from '@/lib/api/client';
 
 const DESKTOP_NAV = [
   { href: '/home', label: 'Overview', icon: Home },
@@ -361,7 +361,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   type="button"
                   onClick={() => {
                     setMenuOpen(false);
-                    invalidateApiCache();
+                    resetApiSession();
                     signOut({ callbackUrl: '/login' });
                   }}
                   className="mt-5 flex w-full items-center gap-2 rounded-lg px-3 py-3 text-sm font-medium text-danger hover:bg-danger/10 transition-colors"

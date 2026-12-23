@@ -27,6 +27,7 @@ const MAX_CACHE_ENTRIES = 60;
 const getCache = new Map<string, unknown>();
 const inFlightGets = new Map<string, Promise<unknown>>();
 let cacheGeneration = 0;
+let sessionGeneration = 0;
 
 export function readCachedGet<T>(url: string): T | undefined {
   return getCache.get(url) as T | undefined;
@@ -50,6 +51,7 @@ async function performFetch<T>(
   url: string,
   options: RequestInit & { idempotencyKey?: string } = {},
 ): Promise<T> {
+  const requestSession = sessionGeneration;
   const { idempotencyKey, headers, ...rest } = options;
   const mergedHeaders = new Headers(headers);
   if (!mergedHeaders.has('Content-Type') && rest.body && typeof rest.body === 'string') {
@@ -67,16 +69,22 @@ async function performFetch<T>(
 
   const json = await res.json().catch(() => null);
 
-  if (!res.ok || !json || json.ok === false) {
+  if (requestSession !== sessionGeneration)
+    throw new ApiClientError('Session changed. Please retry.', 409, 'SESSION_CHANGED');
+  if (!res.ok || json?.ok !== true || !Object.prototype.hasOwnProperty.call(json, 'data')) {
     if (res.status === 401) {
-      invalidateApiCache();
+      resetApiSession();
       if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/login')) {
         window.location.assign(
           `/login?callbackUrl=${encodeURIComponent(window.location.pathname + window.location.search)}`,
         );
       }
     }
-    const message = json?.error?.message || `Request failed with status ${res.status}`;
+    const message =
+      json?.error?.message ||
+      (res.ok
+        ? 'The server response could not be verified. Retry the same operation.'
+        : `Request failed with status ${res.status}`);
     const code = json?.error?.code || 'HTTP_ERROR';
     throw new ApiClientError(message, res.status, code, json?.error?.details);
   }
@@ -87,6 +95,14 @@ async function performFetch<T>(
 // Keep the same operation key when a response is lost and the user retries the form.
 const retryKeys = new Map<string, string>();
 const pendingRequests = new Map<string, Promise<unknown>>();
+
+/** Session loss must clear retries as well as cached reads. */
+export function resetApiSession(): void {
+  sessionGeneration++;
+  invalidateApiCache();
+  retryKeys.clear();
+  pendingRequests.clear();
+}
 
 export async function apiFetch<T>(
   url: string,
@@ -127,7 +143,7 @@ export async function apiFetch<T>(
   retryKeys.set(signature, idempotencyKey);
   const request = performFetch<T>(url, { ...options, idempotencyKey })
     .then((result) => {
-      retryKeys.delete(signature);
+      if (pendingRequests.get(signature) === request) retryKeys.delete(signature);
       invalidateApiCache();
       return result;
     })
@@ -136,12 +152,15 @@ export async function apiFetch<T>(
         error instanceof ApiClientError &&
         error.status >= 400 &&
         error.status < 500 &&
-        error.status !== 409
+        error.status !== 409 &&
+        pendingRequests.get(signature) === request
       )
         retryKeys.delete(signature);
       throw error;
     })
-    .finally(() => pendingRequests.delete(signature));
+    .finally(() => {
+      if (pendingRequests.get(signature) === request) pendingRequests.delete(signature);
+    });
   pendingRequests.set(signature, request);
   return request;
 }

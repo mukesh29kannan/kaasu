@@ -1,4 +1,5 @@
 import * as React from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -35,6 +36,7 @@ import { isLikelyNetworkError, readCachedJson, writeCachedJson } from '@/lib/off
 import {
   calculateCreditCardSummary,
   formatDateIN,
+  formatPaise,
   getCreditCardOutstandingPaise,
   getIstHour,
   getNextCardDueInfo,
@@ -49,18 +51,45 @@ export default function HomeScreen() {
     useApp();
   const router = useRouter();
   const [data, setData] = React.useState<DashboardSummaryDTO | null>(null);
-  const [privateHome, setPrivateHome] = React.useState(false);
+  const privacyKey = user?.id ? `kaasu.home-privacy.${user.id}` : null;
+  const [privacy, setPrivacy] = React.useState<{ key: string; hidden: boolean } | null>(null);
+  const privacyReady = !!privacyKey && privacy?.key === privacyKey;
+  const privateHome = privacyReady && privacy.hidden;
+  React.useEffect(() => {
+    let active = true;
+    if (privacyKey) {
+      AsyncStorage.getItem(privacyKey).then(
+        (value) => {
+          if (active) setPrivacy({ key: privacyKey, hidden: value === 'hidden' });
+        },
+        () => {
+          if (active) setPrivacy({ key: privacyKey, hidden: false });
+        },
+      );
+    }
+    return () => {
+      active = false;
+    };
+  }, [privacyKey]);
+  function changePrivacy(hidden: boolean) {
+    if (!privacyKey) return;
+    setPrivacy({ key: privacyKey, hidden });
+    void AsyncStorage.setItem(privacyKey, hidden ? 'hidden' : 'visible').catch(() => {});
+  }
   const [loading, setLoading] = React.useState(true);
   const [refreshing, setRefreshing] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [showingCached, setShowingCached] = React.useState(false);
+  const generation = React.useRef(0);
 
   const load = React.useCallback(
     async (isRefresh = false) => {
+      const id = ++generation.current;
       if (isRefresh) setRefreshing(true);
       setError(null);
       try {
         const summary = await apiFetch<DashboardSummaryDTO>('/api/dashboard');
+        if (id !== generation.current) return;
         setData(summary);
         setShowingCached(false);
         void writeCachedJson('dashboard', summary);
@@ -68,16 +97,20 @@ export default function HomeScreen() {
       } catch (err) {
         if (isLikelyNetworkError(err)) {
           const cached = await readCachedJson<DashboardSummaryDTO>('dashboard');
+          if (id !== generation.current) return;
           if (cached) {
             setData(cached);
             setShowingCached(true);
             return;
           }
         }
-        setError(err instanceof Error ? err.message : 'Unable to load dashboard.');
+        if (id === generation.current)
+          setError(err instanceof Error ? err.message : 'Unable to load dashboard.');
       } finally {
-        setLoading(false);
-        setRefreshing(false);
+        if (id === generation.current) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       }
     },
     [showPaise],
@@ -85,6 +118,9 @@ export default function HomeScreen() {
 
   React.useEffect(() => {
     void load(false);
+    return () => {
+      generation.current++;
+    };
   }, [load, refreshCounter]);
 
   const firstName = user?.name?.split(' ')[0] || 'Member';
@@ -143,7 +179,8 @@ export default function HomeScreen() {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={privateHome ? 'Show home amounts' : 'Hide home amounts'}
-            onPress={() => setPrivateHome((v) => !v)}
+            disabled={!privacyReady}
+            onPress={() => changePrivacy(!privateHome)}
             style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}
           >
             {privateHome ? (
@@ -189,16 +226,21 @@ export default function HomeScreen() {
         </View>
       </View>
 
-      {privateHome ? (
+      {!privacyReady ? (
+        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+          <ActivityIndicator color={colors.ink} />
+        </View>
+      ) : privateHome ? (
         <View style={{ padding: 18, gap: 12 }}>
           <EditorialHeading size={24}>Home amounts hidden</EditorialHeading>
           <Text style={{ color: colors.inkSecondary, fontFamily: FONTS.sansRegular }}>
-            Financial details are hidden on this screen only. Other screens still show your records.
+            Financial details are hidden on Home on this device. Other screens still show your
+            records.
           </Text>
           <NeoPopButton
             title="Show amounts"
             variant="secondary"
-            onPress={() => setPrivateHome(false)}
+            onPress={() => changePrivacy(false)}
           />
           <NeoPopButton title="Record expense" onPress={() => openModal('expense')} />
         </View>
@@ -342,6 +384,60 @@ export default function HomeScreen() {
           )}
 
           {data && <CommitmentsList data={data} compact />}
+          {data && typeof data.monthlyBudgetPaise === 'number' && data.monthlyBudgetPaise > 0 && (
+            <CredCard style={{ padding: 14, gap: 10 }}>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => router.push('/insights')}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                  minHeight: 44,
+                }}
+              >
+                <EditorialHeading size={18}>Monthly spending target</EditorialHeading>
+                <ChevronRight size={18} color={colors.ink} />
+              </Pressable>
+              <MoneyText paise={data.currentMonthExpensePaise} size={22} />
+              <Text style={{ color: colors.inkSecondary }}>
+                of {formatPaise(data.monthlyBudgetPaise)}
+              </Text>
+              <View
+                accessible
+                accessibilityRole="progressbar"
+                accessibilityLabel="Monthly spending target used"
+                accessibilityValue={{
+                  min: 0,
+                  max: 100,
+                  now: Math.min(
+                    100,
+                    Math.round((data.currentMonthExpensePaise / data.monthlyBudgetPaise) * 100),
+                  ),
+                }}
+                style={{ height: 5, backgroundColor: colors.border, overflow: 'hidden' }}
+              >
+                <View
+                  style={{
+                    height: 5,
+                    width: `${Math.min(100, (data.currentMonthExpensePaise / data.monthlyBudgetPaise) * 100)}%`,
+                    backgroundColor:
+                      data.currentMonthExpensePaise > data.monthlyBudgetPaise
+                        ? colors.warning
+                        : colors.ink,
+                  }}
+                />
+              </View>
+              <Text style={{ color: colors.inkSecondary }}>
+                {formatPaise(Math.abs(data.monthlyBudgetPaise - data.currentMonthExpensePaise))}{' '}
+                {data.currentMonthExpensePaise > data.monthlyBudgetPaise
+                  ? 'above your target'
+                  : 'remaining in your target'}{' '}
+                · recorded expenses only
+              </Text>
+            </CredCard>
+          )}
           {data?.generatedAt && (
             <Text style={{ color: colors.inkMuted, fontSize: 12 }}>
               Snapshot {formatDateIN(data.generatedAt)} · Recorded, not bank-synced
@@ -359,6 +455,11 @@ export default function HomeScreen() {
                 <NeoPopButton
                   title="Set starting balance"
                   onPress={() => openModal('adjustment', { accountId: data.accounts[0]!.id })}
+                />
+                <NeoPopButton
+                  title="Import a statement"
+                  variant="secondary"
+                  onPress={() => router.push('/statement-import')}
                 />
               </CredCard>
             )}

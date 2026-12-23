@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { apiFetch, invalidateApiCache, readCachedGet } from '@/lib/api/client';
+import { apiFetch, invalidateApiCache, readCachedGet, resetApiSession } from '@/lib/api/client';
 
 afterEach(() => {
-  invalidateApiCache();
+  resetApiSession();
   vi.unstubAllGlobals();
 });
 
@@ -89,5 +89,38 @@ describe('financial request retries & GET deduplication', () => {
     expect(await fresh).toBe('fresh');
     expect(await deduplicated).toBe('fresh');
     expect(readCachedGet(url)).toBe('fresh');
+  });
+  it('discards previous-session responses and does not reuse their financial operation keys', async () => {
+    const resolvers: ((response: Response) => void)[] = [];
+    const fetchMock = vi.fn(
+      (_url: string, _init: RequestInit) =>
+        new Promise<Response>((resolve) => resolvers.push(resolve)),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const first = apiFetch('/api/entries', { method: 'POST', body: '{}', idempotencyKey: 'old' });
+    resetApiSession();
+    const second = apiFetch('/api/entries', { method: 'POST', body: '{}', idempotencyKey: 'new' });
+    const oldResult = expect(first).rejects.toThrow(/Session changed/);
+    resolvers[0]!(new Response(JSON.stringify({ ok: true, data: 'old' })));
+    await oldResult;
+    const repeated = apiFetch('/api/entries', {
+      method: 'POST',
+      body: '{}',
+      idempotencyKey: 'third',
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(new Headers(fetchMock.mock.calls[1]?.[1].headers).get('Idempotency-Key')).toBe('new');
+    resolvers[1]!(new Response(JSON.stringify({ ok: true, data: 'new' })));
+    expect(await second).toBe('new');
+    expect(await repeated).toBe('new');
+  });
+  it('does not treat a malformed successful HTTP response as a recorded transaction', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(new Response(JSON.stringify({ unexpected: true }))),
+    );
+    await expect(
+      apiFetch('/api/entries', { method: 'POST', body: '{}', idempotencyKey: 'test' }),
+    ).rejects.toThrow(/could not be verified/);
   });
 });

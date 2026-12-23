@@ -60,9 +60,9 @@ export async function connectDB(): Promise<typeof mongoose> {
 
   try {
     cached.conn = await cached.promise;
-  } catch (err) {
+  } finally {
+    // A settled promise must not be reused after a disconnected connection.
     cached.promise = null;
-    throw err;
   }
 
   return cached.conn;

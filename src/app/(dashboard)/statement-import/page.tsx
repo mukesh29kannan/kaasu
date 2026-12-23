@@ -5,23 +5,27 @@ import { FileUp, Download, CheckCircle2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input, Select, Textarea, FieldLabel } from '@/components/ui/input';
 import { PageIntro } from '@/components/ui/page-intro';
+import { MoneyDisplay } from '@/components/ui/money-display';
 import { apiFetch, createIdempotencyKey } from '@/lib/api/client';
 import { useQuickActions } from '@/components/layout/quick-action-context';
 import {
   parseStatement,
   STATEMENT_TEMPLATE,
+  summarizeStatementSelection,
+  type StatementFlag,
   type StatementRow,
   type ImportIssue,
 } from '@/lib/imports/table';
-import type { AccountDTO } from '@/types/finance';
-type Flag = { row: number; alreadyImported: boolean; possibleDuplicate: boolean };
+import type { AccountDTO, CategoryDTO } from '@/types/finance';
 export default function StatementImportPage() {
   const [accounts, setAccounts] = useState<AccountDTO[]>([]);
   const [account, setAccount] = useState('');
   const [text, setText] = useState('');
   const [rows, setRows] = useState<StatementRow[]>([]);
   const [issues, setIssues] = useState<ImportIssue[]>([]);
-  const [flags, setFlags] = useState<Flag[]>([]);
+  const [flags, setFlags] = useState<StatementFlag[]>([]);
+  const [categories, setCategories] = useState<CategoryDTO[]>([]);
+  const [categoryByRow, setCategoryByRow] = useState<Record<number, string>>({});
   const [chosen, setChosen] = useState<number[]>([]);
   const [confirmed, setConfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -31,11 +35,15 @@ export default function StatementImportPage() {
   const { triggerRefresh } = useQuickActions();
   useEffect(() => {
     let alive = true;
-    apiFetch<AccountDTO[]>('/api/accounts')
-      .then((a) => {
+    Promise.all([
+      apiFetch<AccountDTO[]>('/api/accounts'),
+      apiFetch<CategoryDTO[]>('/api/categories'),
+    ])
+      .then(([a, c]) => {
         if (alive) {
           const list = a.filter((x) => !x.isArchived && x.type !== 'investment');
           setAccounts(list);
+          setCategories(c.filter((x) => !x.isArchived));
         }
       })
       .catch((e) => {
@@ -51,6 +59,7 @@ export default function StatementImportPage() {
     setIssues([]);
     setChosen([]);
     setConfirmed(false);
+    setCategoryByRow({});
     retry.current = '';
     setResult('');
     setError('');
@@ -62,10 +71,12 @@ export default function StatementImportPage() {
       const parsed = parseStatement(text);
       setIssues(parsed.issues);
       if (!parsed.rows.length) throw new Error('No valid rows found.');
-      const next = await apiFetch<Flag[]>('/api/statement-import?mode=preview', {
+      const next = await apiFetch<StatementFlag[]>('/api/statement-import?mode=preview', {
         method: 'POST',
         body: JSON.stringify({ accountId: account, rows: parsed.rows }),
       });
+      const refreshed = await apiFetch<AccountDTO[]>('/api/accounts');
+      setAccounts(refreshed.filter((a) => !a.isArchived && a.type !== 'investment'));
       setRows(parsed.rows);
       setFlags(next);
     } catch (e) {
@@ -82,6 +93,7 @@ export default function StatementImportPage() {
         .filter((r) => chosen.includes(r.row))
         .map((r) => ({
           ...r,
+          categoryId: categoryByRow[r.row] || undefined,
           allowPossibleDuplicate: flags.some((f) => f.row === r.row && f.possibleDuplicate),
         }));
       retry.current ||= createIdempotencyKey();
@@ -113,6 +125,8 @@ export default function StatementImportPage() {
     a.click();
     URL.revokeObjectURL(url);
   }
+  const destination = accounts.find((a) => a.id === account);
+  const selection = summarizeStatementSelection(rows, chosen);
   return (
     <div className="space-y-5 max-w-4xl mx-auto">
       <PageIntro>
@@ -157,6 +171,15 @@ export default function StatementImportPage() {
               </option>
             ))}
           </Select>
+          {accounts.length === 0 && !error && (
+            <p className="text-xs text-foreground-secondary mt-2">
+              No active account available?{' '}
+              <Link href="/settings" className="underline">
+                Add an account
+              </Link>{' '}
+              first.
+            </p>
+          )}
         </div>
         <div>
           <FieldLabel htmlFor="import-file">CSV or TSV file</FieldLabel>
@@ -168,6 +191,7 @@ export default function StatementImportPage() {
             onChange={async (e) => {
               const file = e.target.files?.[0];
               if (!file) return;
+              setBusy(true);
               clear();
               try {
                 if (file.size > 350000) throw new Error('Use a file under 350 KB.');
@@ -176,6 +200,7 @@ export default function StatementImportPage() {
                 setError(e instanceof Error ? e.message : 'Unable to open file.');
               } finally {
                 e.target.value = '';
+                setBusy(false);
               }
             }}
           />
@@ -234,7 +259,15 @@ export default function StatementImportPage() {
               disabled={busy}
               onClick={() => {
                 setChosen(
-                  flags.filter((f) => !f.alreadyImported && !f.possibleDuplicate).map((f) => f.row),
+                  flags
+                    .filter(
+                      (f) =>
+                        !f.alreadyImported &&
+                        !f.possibleDuplicate &&
+                        !f.reviewReason &&
+                        !f.blockedReason,
+                    )
+                    .map((f) => f.row),
                 );
                 setConfirmed(false);
                 retry.current = '';
@@ -259,40 +292,108 @@ export default function StatementImportPage() {
             {rows.map((r) => {
               const f = flags.find((x) => x.row === r.row);
               return (
-                <label key={r.row} className="flex gap-3 items-start py-3 cursor-pointer">
-                  <input
-                    className="mt-1 min-w-4 w-4 h-4 accent-foreground"
-                    type="checkbox"
-                    checked={chosen.includes(r.row)}
-                    disabled={busy || f?.alreadyImported}
-                    onChange={(e) => {
-                      setChosen((a) =>
-                        e.target.checked ? [...a, r.row] : a.filter((x) => x !== r.row),
-                      );
-                      setConfirmed(false);
-                      retry.current = '';
-                    }}
-                  />
-                  <div className="min-w-0 flex-1">
-                    <p className="font-medium break-words">{r.description}</p>
-                    <p className="text-xs text-foreground-secondary">
-                      {r.date} · {r.type}
-                    </p>
-                    {f?.alreadyImported ? (
+                <div key={r.row} className="py-3 space-y-2">
+                  <label className="flex gap-3 items-start cursor-pointer">
+                    <input
+                      className="mt-1 min-w-4 w-4 h-4 accent-foreground"
+                      type="checkbox"
+                      checked={chosen.includes(r.row)}
+                      disabled={busy || f?.alreadyImported || !!f?.blockedReason}
+                      onChange={(e) => {
+                        setChosen((a) =>
+                          e.target.checked ? [...a, r.row] : a.filter((x) => x !== r.row),
+                        );
+                        setConfirmed(false);
+                        retry.current = '';
+                      }}
+                    />
+                    <div className="min-w-0 flex-1">
+                      <p className="font-medium break-words">{r.description}</p>
                       <p className="text-xs text-foreground-secondary">
-                        Already imported — skipped
+                        {r.date} · {r.type}
                       </p>
-                    ) : f?.possibleDuplicate ? (
-                      <p className="text-xs text-warning">
-                        Possible duplicate — select only if genuinely separate
-                      </p>
-                    ) : null}
-                  </div>
-                  <span className="font-mono text-sm shrink-0">₹{r.amountRupees}</span>
-                </label>
+                      {f?.alreadyImported ? (
+                        <p className="text-xs text-foreground-secondary">
+                          Already imported — skipped
+                        </p>
+                      ) : f?.blockedReason ? (
+                        <p className="text-xs text-warning">{f.blockedReason}</p>
+                      ) : f?.possibleDuplicate ? (
+                        <p className="text-xs text-warning">
+                          Possible duplicate — select only if genuinely separate
+                        </p>
+                      ) : null}
+                      {!f?.alreadyImported && !f?.blockedReason && f?.reviewReason && (
+                        <p className="text-xs text-warning">{f.reviewReason}</p>
+                      )}
+                    </div>
+                    <span className="font-mono text-sm shrink-0">₹{r.amountRupees}</span>
+                  </label>
+                  {chosen.includes(r.row) && (
+                    <div className="ml-7 max-w-xs">
+                      <FieldLabel htmlFor={`row-category-${r.row}`}>
+                        Category for row {r.row}
+                      </FieldLabel>
+                      <Select
+                        id={`row-category-${r.row}`}
+                        value={categoryByRow[r.row] || ''}
+                        disabled={busy}
+                        onChange={(e) => {
+                          setCategoryByRow((prev) => ({ ...prev, [r.row]: e.target.value }));
+                          setConfirmed(false);
+                          retry.current = '';
+                        }}
+                      >
+                        <option value="">Uncategorized</option>
+                        {categories
+                          .filter((c) => c.kind === r.type)
+                          .map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.name}
+                            </option>
+                          ))}
+                      </Select>
+                    </div>
+                  )}
+                </div>
               );
             })}
           </div>
+          {chosen.length > 0 && destination && (
+            <div className="border-t border-divider pt-4 space-y-3">
+              <h3 className="font-semibold text-sm">Estimated ledger impact</h3>
+              <dl className="grid grid-cols-2 gap-3 text-sm">
+                <div>
+                  <dt className="text-xs text-foreground-secondary">Selected credits</dt>
+                  <dd>
+                    <MoneyDisplay paise={selection.incomePaise} tone="income" />
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-foreground-secondary">Selected debits</dt>
+                  <dd>
+                    <MoneyDisplay paise={selection.expensePaise} tone="expense" />
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-foreground-secondary">Loaded account balance</dt>
+                  <dd>
+                    <MoneyDisplay paise={destination.currentBalancePaise} />
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-foreground-secondary">After selected rows</dt>
+                  <dd>
+                    <MoneyDisplay paise={destination.currentBalancePaise + selection.deltaPaise} />
+                  </dd>
+                </div>
+              </dl>
+              <p className="text-xs text-foreground-secondary">
+                Estimate based on the loaded ledger, not a bank balance. Negative card balances
+                represent amounts owed.
+              </p>
+            </div>
+          )}
           <label className="flex gap-3 text-sm items-start">
             <input
               type="checkbox"

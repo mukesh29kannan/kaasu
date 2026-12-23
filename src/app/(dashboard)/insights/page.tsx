@@ -431,7 +431,13 @@ export default function InsightsPage() {
               <div>
                 <CardTitle>Recorded monthly comparison</CardTitle>
                 <p className="text-xs text-foreground-muted mt-0.5">
+                  {data.monthOverMonth.comparisonThroughDay
+                    ? `1–${data.monthOverMonth.comparisonThroughDay} `
+                    : ''}
                   {data.monthOverMonth.currentMonthLabel} vs{' '}
+                  {data.monthOverMonth.previousComparisonThroughDay
+                    ? `1–${data.monthOverMonth.previousComparisonThroughDay} `
+                    : ''}
                   {data.monthOverMonth.previousMonthLabel}
                 </p>
               </div>
@@ -445,7 +451,7 @@ export default function InsightsPage() {
                 }
               >
                 {data.monthOverMonth.expenseDeltaPercent === null
-                  ? 'First Active Month'
+                  ? 'No prior recorded spend'
                   : `${data.monthOverMonth.expenseDeltaPaise <= 0 ? '↓' : '↑'} ${Math.abs(data.monthOverMonth.expenseDeltaPercent)}% Spend`}
               </Badge>
             </CardHeader>

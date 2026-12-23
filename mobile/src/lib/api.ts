@@ -126,9 +126,9 @@ export async function apiFetch<T>(
     throw new ApiError('Session expired. Please sign in again.', 401);
   }
 
-  let json: { success?: boolean; data?: T; error?: { message?: string } } | null = null;
+  let json: { ok?: boolean; data?: T; error?: { message?: string } } | null = null;
   try {
-    json = (await response.json()) as { success?: boolean; data?: T; error?: { message?: string } };
+    json = (await response.json()) as { ok?: boolean; data?: T; error?: { message?: string } };
   } catch {
     if (!response.ok) {
       throw new ApiError(`Request failed (${response.status})`, response.status);
@@ -136,14 +136,17 @@ export async function apiFetch<T>(
   }
 
   if (requestToken !== cachedToken) throw new ApiError('Session changed. Please retry.', 409);
-  if (!response.ok || (json && json.success === false)) {
+  if (!response.ok || json?.ok !== true || !Object.prototype.hasOwnProperty.call(json, 'data')) {
     throw new ApiError(
-      json?.error?.message || `Request failed with status ${response.status}`,
-      response.status,
+      json?.error?.message ||
+        (response.ok
+          ? 'The server response could not be verified. Retry the same operation.'
+          : `Request failed with status ${response.status}`),
+      response.ok ? 502 : response.status,
     );
   }
 
-  return (json?.data ?? json) as T;
+  return json.data as T;
 }
 
 export async function apiFetchText(path: string): Promise<string> {

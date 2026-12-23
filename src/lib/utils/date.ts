@@ -131,3 +131,15 @@ export function getRecentMonthKeys(
   }
   return result;
 }
+
+/** Exact calendar-month buckets for an inclusive date range, capped for bounded reports. */
+export function getRangeMonthKeys(start: Date, end: Date, timeZone = DEFAULT_TIMEZONE) {
+  const first = toZonedDate(start, timeZone);
+  const last = toZonedDate(end, timeZone);
+  const count =
+    (last.getFullYear() - first.getFullYear()) * 12 + last.getMonth() - first.getMonth() + 1;
+  if (start > end || count < 1 || count > 24) {
+    throw new Error('Choose a date range covering no more than 24 calendar months.');
+  }
+  return getRecentMonthKeys(count, end, timeZone);
+}

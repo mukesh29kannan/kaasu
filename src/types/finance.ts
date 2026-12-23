@@ -190,6 +190,8 @@ export interface LoanInstallmentDTO {
 }
 
 export interface DashboardSummaryDTO {
+  /** Optional for backwards compatibility with cached/offline snapshots. */
+  monthlyBudgetPaise?: number | null;
   totalAvailableBalancePaise: number;
   currentMonthIncomePaise: number;
   currentMonthExpensePaise: number;

@@ -4,7 +4,7 @@ import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ArrowLeft } from 'lucide-react-native';
 import { useApp } from '@/context/AppContext';
-import { CredCard, EditorialHeading, Kicker, MoneyText } from '@/components/CredUI';
+import { CredCard, EditorialHeading, Kicker, MoneyText, NeoPopButton } from '@/components/CredUI';
 import { apiFetch } from '@/lib/api';
 import { isLikelyNetworkError, readCachedJson, writeCachedJson } from '@/lib/offline-queue';
 import { formatPaise } from '@/lib/paise';
@@ -19,31 +19,51 @@ export default function InsightsScreen() {
   const [budgetPaise, setBudgetPaise] = React.useState<number | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [refreshing, setRefreshing] = React.useState(false);
+  const [displayedMonths, setDisplayedMonths] = React.useState<number | null>(null);
+  const [error, setError] = React.useState<string | null>(null);
+  const [cached, setCached] = React.useState(false);
+  const generation = React.useRef(0);
 
   const load = React.useCallback(
     async (isRefresh = false) => {
+      const id = ++generation.current;
+      setLoading(true);
+      setError(null);
       if (isRefresh) setRefreshing(true);
       try {
         const [aRes, sRes] = await Promise.all([
           apiFetch<AnalyticsDTO>(`/api/analytics?months=${months}`),
           apiFetch<UserSettingsDTO>('/api/settings'),
         ]);
+        if (generation.current !== id) return;
         setData(aRes);
+        setDisplayedMonths(months);
+        setCached(false);
         setBudgetPaise(sRes.monthlyBudgetPaise);
         void writeCachedJson(`analytics_${months}`, aRes);
         void writeCachedJson('settings', sRes);
       } catch (err) {
+        if (generation.current !== id) return;
         if (isLikelyNetworkError(err)) {
           const [cachedAnalytics, cachedSettings] = await Promise.all([
             readCachedJson<AnalyticsDTO>(`analytics_${months}`),
             readCachedJson<UserSettingsDTO>('settings'),
           ]);
-          if (cachedAnalytics) setData(cachedAnalytics);
-          if (cachedSettings) setBudgetPaise(cachedSettings.monthlyBudgetPaise);
+          if (generation.current !== id) return;
+          if (cachedAnalytics) {
+            setData(cachedAnalytics);
+            setDisplayedMonths(months);
+            setCached(true);
+            setBudgetPaise(cachedSettings?.monthlyBudgetPaise ?? null);
+            return;
+          }
         }
+        setError(err instanceof Error ? err.message : 'Unable to load insights.');
       } finally {
-        setLoading(false);
-        setRefreshing(false);
+        if (generation.current === id) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       }
     },
     [months],
@@ -51,6 +71,9 @@ export default function InsightsScreen() {
 
   React.useEffect(() => {
     void load(false);
+    return () => {
+      generation.current++;
+    };
   }, [load, refreshCounter]);
 
   const latestMonth = data?.monthlyComparison[data.monthlyComparison.length - 1];
@@ -106,6 +129,9 @@ export default function InsightsScreen() {
             return (
               <Pressable
                 key={m}
+                accessibilityRole="button"
+                accessibilityLabel={`Show ${m} months`}
+                accessibilityState={{ selected: active }}
                 onPress={() => setMonths(m)}
                 style={{
                   paddingHorizontal: 10,
@@ -132,7 +158,15 @@ export default function InsightsScreen() {
         <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
           <ActivityIndicator size="small" color={colors.ink} />
         </View>
-      ) : !data ? null : (
+      ) : !data ? (
+        <View style={{ padding: 18, gap: 12 }}>
+          <EditorialHeading size={20}>Insights unavailable</EditorialHeading>
+          <Text accessibilityRole="alert" style={{ color: colors.inkSecondary }}>
+            {error ?? 'No report is available yet.'}
+          </Text>
+          <NeoPopButton title="Retry" variant="secondary" onPress={() => void load(true)} />
+        </View>
+      ) : (
         <ScrollView
           contentContainerStyle={{ padding: 16, paddingBottom: 36, gap: 16 }}
           refreshControl={
@@ -143,6 +177,23 @@ export default function InsightsScreen() {
             />
           }
         >
+          {(error || cached || displayedMonths !== months) && (
+            <CredCard style={{ padding: 14, gap: 8 }}>
+              <Text accessibilityRole="alert" style={{ color: colors.inkSecondary }}>
+                {error ? `Unable to refresh: ${error}. ` : ''}
+                {cached ? 'Offline report. ' : ''}
+                {displayedMonths !== months
+                  ? `Showing ${displayedMonths}-month results while ${months}-month results are unavailable or loading.`
+                  : 'Showing last loaded results.'}
+              </Text>
+              {!loading && (
+                <NeoPopButton title="Retry" variant="secondary" onPress={() => void load(true)} />
+              )}
+            </CredCard>
+          )}
+          <Text style={{ color: colors.inkSecondary }}>
+            {data.period.startDate} – {data.period.endDate}
+          </Text>
           {/* 4-Metric Summary Ribbon */}
           <View style={{ gap: 8 }}>
             <View style={{ flexDirection: 'row', gap: 8 }}>
@@ -241,7 +292,13 @@ export default function InsightsScreen() {
                       marginTop: 2,
                     }}
                   >
+                    {data.monthOverMonth.comparisonThroughDay
+                      ? `1–${data.monthOverMonth.comparisonThroughDay} `
+                      : ''}
                     {data.monthOverMonth.currentMonthLabel} vs{' '}
+                    {data.monthOverMonth.previousComparisonThroughDay
+                      ? `1–${data.monthOverMonth.previousComparisonThroughDay} `
+                      : ''}
                     {data.monthOverMonth.previousMonthLabel}
                   </Text>
                 </View>
@@ -258,7 +315,7 @@ export default function InsightsScreen() {
                   }}
                 >
                   {data.monthOverMonth.expenseDeltaPercent === null
-                    ? 'FIRST MONTH'
+                    ? 'NO PRIOR SPEND'
                     : `${data.monthOverMonth.expenseDeltaPaise <= 0 ? '↓' : '↑'} ${Math.abs(data.monthOverMonth.expenseDeltaPercent)}% SPEND`}
                 </Text>
               </View>
