@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { Text, View } from 'react-native';
 import { CredInput, NeoPopButton, MoneyText } from './CredUI';
+import { DatePickerField } from './DatePickerField';
 import type { AccountDTO } from '@/types/finance';
 import { useApp } from '@/context/AppContext';
 import { apiFetch } from '@/lib/api';
@@ -61,17 +62,21 @@ export function StatementEditor({ card }: { card: AccountDTO }) {
       />
       {open && (
         <>
-          <CredInput
-            label="Statement date (YYYY-MM-DD)"
+          <DatePickerField
+            label="Statement date"
+            requiredMark
             value={statementDate}
-            onChangeText={setStatementDate}
-            placeholder="2026-12-15"
+            onChange={setStatementDate}
+            maxDate={dueDate || undefined}
+            disabled={saving}
           />
-          <CredInput
-            label="Actual due date (YYYY-MM-DD)"
+          <DatePickerField
+            label="Actual due date"
+            requiredMark
             value={dueDate}
-            onChangeText={setDueDate}
-            placeholder="2027-01-05"
+            onChange={setDueDate}
+            minDate={statementDate || undefined}
+            disabled={saving}
           />
           <CredInput
             label="Remaining statement amount (INR)"

@@ -211,6 +211,24 @@
     min-height: 1.5em;
     margin: 0;
   }
+
+  /* Keep the actual browser date indicator interactive; the Kaasu icon is decorative. */
+  .kaasu-date-icon {
+    display: none;
+  }
+
+  @supports selector(input::-webkit-calendar-picker-indicator) {
+    .kaasu-date-icon {
+      display: block;
+    }
+    .kaasu-date-input::-webkit-calendar-picker-indicator {
+      opacity: 0;
+      cursor: pointer;
+    }
+    .kaasu-date-input::-webkit-date-and-time-value {
+      margin-right: 1.25rem;
+    }
+  }
 }
 
 html.dark {

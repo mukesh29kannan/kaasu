@@ -4,7 +4,7 @@ import * as React from 'react';
 import { toast } from 'sonner';
 import { Dialog, SheetDialogContent } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
-import { Input, Select, FieldLabel } from '@/components/ui/input';
+import { DayOfMonthSelect, Input, Select, FieldLabel } from '@/components/ui/input';
 import { apiFetch } from '@/lib/api/client';
 import { paiseToRupeeString } from '@/lib/money/paise';
 import type { AccountDTO, CategoryDTO } from '@/types/finance';
@@ -144,26 +144,18 @@ export function AccountEditor({
                 </div>
                 <div>
                   <FieldLabel htmlFor="edit-account-bill-day">Statement day</FieldLabel>
-                  <Input
+                  <DayOfMonthSelect
                     id="edit-account-bill-day"
                     name="billingDay"
-                    type="number"
-                    min={1}
-                    max={31}
                     defaultValue={account.billingDay ?? ''}
-                    placeholder="15"
                   />
                 </div>
                 <div>
                   <FieldLabel htmlFor="edit-account-due-day">Due day</FieldLabel>
-                  <Input
+                  <DayOfMonthSelect
                     id="edit-account-due-day"
                     name="dueDay"
-                    type="number"
-                    min={1}
-                    max={31}
                     defaultValue={account.dueDay ?? ''}
-                    placeholder="5"
                   />
                 </div>
               </div>

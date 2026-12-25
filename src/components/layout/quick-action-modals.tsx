@@ -6,7 +6,7 @@ import { toast } from 'sonner';
 import { Dialog, SheetDialogContent } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { BrandSpinner } from '@/components/ui/states';
-import { FieldLabel, Input, Select, Textarea } from '@/components/ui/input';
+import { DayOfMonthSelect, FieldLabel, Input, Select, Textarea } from '@/components/ui/input';
 import { KAASU_SPRING } from '@/lib/motion';
 import { ContactPickerButton } from '@/components/people/contact-picker-button';
 import { useQuickActions } from './quick-action-context';
@@ -1190,24 +1190,16 @@ export function QuickActionModals() {
                 </div>
                 <div>
                   <FieldLabel htmlFor="ac-bill-day">Statement Day</FieldLabel>
-                  <Input
+                    <DayOfMonthSelect
                     id="ac-bill-day"
                     name="billingDay"
-                    type="number"
-                    min={1}
-                    max={31}
-                    placeholder="15"
                   />
                 </div>
                 <div>
                   <FieldLabel htmlFor="ac-due-day">Usual payment day</FieldLabel>
-                  <Input
+                    <DayOfMonthSelect
                     id="ac-due-day"
                     name="dueDay"
-                    type="number"
-                    min={1}
-                    max={31}
-                    placeholder="5"
                   />
                 </div>
               </div>
@@ -1293,24 +1285,16 @@ export function QuickActionModals() {
               </div>
               <div>
                 <FieldLabel htmlFor="cc-bill-day">Statement Day</FieldLabel>
-                <Input
+                  <DayOfMonthSelect
                   id="cc-bill-day"
                   name="billingDay"
-                  type="number"
-                  min={1}
-                  max={31}
-                  placeholder="15"
                 />
               </div>
               <div>
                 <FieldLabel htmlFor="cc-due-day">Due Day</FieldLabel>
-                <Input
+                  <DayOfMonthSelect
                   id="cc-due-day"
                   name="dueDay"
-                  type="number"
-                  min={1}
-                  max={31}
-                  placeholder="5"
                 />
               </div>
             </div>

@@ -327,6 +327,11 @@ async function main() {
       await runFreeImportQA({baseUrl,accountId});
     }
 
+    if (process.env.RUN_DATE_PICKER_QA === 'true' || process.argv.includes('--all')) {
+      const { runDatePickerQA } = await import('./date-picker-browser.mjs');
+      await runDatePickerQA({ baseUrl });
+    }
+
     if (process.env.RUN_TREE_QA === 'true') {
       const { runTreeQA } = await import('./tree-browser.mjs');
       await runTreeQA({ baseUrl, baseline: process.env.TREE_BASELINE === 'true' });

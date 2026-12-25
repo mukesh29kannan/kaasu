@@ -73,6 +73,10 @@ jobs:
         working-directory: mobile
         run: npm test
 
+      - name: Test IPA packaging safeguards
+        working-directory: mobile
+        run: node --test scripts/package-ios-ipa.test.mjs
+
       - name: Generate native iOS Xcode project (Expo Prebuild)
         working-directory: mobile
         run: npx expo prebuild --platform ios --clean --no-install
@@ -100,94 +104,9 @@ jobs:
             CODE_SIGN_ENTITLEMENTS="" \
             build
 
-      - name: Package Kaasu-Native.ipa
-        working-directory: mobile/ios
-        run: |
-          APP_PATH="build/Build/Products/Release-iphoneos/Kaasu.app"
-          if [ ! -d "$APP_PATH" ]; then
-            echo "ERROR: Kaasu.app not found at $APP_PATH"
-            ls -la build/Build/Products/Release-iphoneos || true
-            exit 1
-          fi
-          # Verify the device binaries before packaging, regardless of the host CPU.
-          verify_arm64() {
-            local bundle="$1"
-            local executable binary
-            executable=$(plutil -extract CFBundleExecutable raw -o - "$bundle/Info.plist")
-            binary="$bundle/$executable"
-            if [ ! -f "$binary" ]; then
-              echo "ERROR: Bundle executable not found at $binary" >&2
-              return 1
-            fi
-            echo "Verifying architectures for $binary:"
-            xcrun lipo -archs "$binary"
-            # -verify_arch consumes the remaining arguments as architecture names.
-            # The input file must therefore precede this option and its list.
-            if ! xcrun lipo "$binary" -verify_arch arm64; then
-              echo "ERROR: $binary failed the arm64 architecture check" >&2
-              return 1
-            fi
-          }
-          verify_arm64 "$APP_PATH"
-          for APPEX in "$APP_PATH"/PlugIns/*.appex; do
-            if [ -d "$APPEX" ]; then
-              verify_arm64 "$APPEX"
-            fi
-          done
-          echo "Embedded PlugIns (WidgetKit extensions):"
-          ls -la "$APP_PATH/PlugIns" || true
-          rm -rf Payload Kaasu-Native.ipa
-          mkdir -p Payload
-          cp -R "$APP_PATH" Payload/Kaasu.app
-
-          # Embed App Group entitlements via ad-hoc codesign so sideloaders (AltStore,
-          # SideStore, Sideloadly, ESign, Feather, TrollStore) preserve & map the shared
-          # App Group container between Kaasu.app and KaasuWidget.appex.
-          FALLBACK_ENTITLEMENTS="/tmp/kaasu-app-group.entitlements"
-          cat > "$FALLBACK_ENTITLEMENTS" <<'EOF'
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0">
-          <dict>
-            <key>com.apple.security.application-groups</key>
-            <array>
-              <string>group.in.kaasu.native</string>
-            </array>
-            <key>keychain-access-groups</key>
-            <array>
-              <string>$(AppIdentifierPrefix)in.kaasu.shared</string>
-            </array>
-          </dict>
-          </plist>
-          EOF
-
-          APP_ENTITLEMENTS="Kaasu/Kaasu.entitlements"
-          if [ ! -f "$APP_ENTITLEMENTS" ]; then
-            APP_ENTITLEMENTS="$FALLBACK_ENTITLEMENTS"
-          fi
-
-          WIDGET_ENTITLEMENTS=$(find .. -maxdepth 4 -name "*Widget*.entitlements" -o -name "generated.entitlements" | head -n 1 || true)
-          if [ -z "$WIDGET_ENTITLEMENTS" ] || [ ! -f "$WIDGET_ENTITLEMENTS" ]; then
-            WIDGET_ENTITLEMENTS="$FALLBACK_ENTITLEMENTS"
-          fi
-
-          if [ -d "Payload/Kaasu.app/PlugIns" ]; then
-            for APPEX in Payload/Kaasu.app/PlugIns/*.appex; do
-              if [ -d "$APPEX" ]; then
-                echo "Ad-hoc signing widget extension with entitlements ($WIDGET_ENTITLEMENTS): $APPEX"
-                codesign --force --sign - --entitlements "$WIDGET_ENTITLEMENTS" "$APPEX"
-                codesign -d --entitlements :- "$APPEX" || true
-              fi
-            done
-          fi
-
-          echo "Ad-hoc signing main app with entitlements ($APP_ENTITLEMENTS): Payload/Kaasu.app"
-          codesign --force --sign - --entitlements "$APP_ENTITLEMENTS" Payload/Kaasu.app
-          codesign -d --entitlements :- Payload/Kaasu.app || true
-
-          zip -qry Kaasu-Native.ipa Payload
-          unzip -tq Kaasu-Native.ipa
-          ls -lh Kaasu-Native.ipa
+      - name: Package Kaasu-Native.ipa (ad-hoc, unprovisioned)
+        working-directory: mobile
+        run: node scripts/package-ios-ipa.mjs
 
       - name: Upload Kaasu-iOS-IPA artifact
         uses: actions/upload-artifact@v4

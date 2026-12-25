@@ -24,6 +24,7 @@ import {
   NeoPopButton,
 } from '@/components/CredUI';
 import { TransactionItem } from '@/components/TransactionItem';
+import { DatePickerField } from '@/components/DatePickerField';
 import { apiFetch, ApiError, createIdempotencyKey } from '@/lib/api';
 import { formatDateIN, paiseToRupeeString, toISODateIST } from '@/lib/paise';
 import { FONTS } from '@/theme/tokens';
@@ -371,11 +372,12 @@ export default function LoanDetailScreen() {
                 onChangeText={setAmountRupees}
                 placeholder="0.00"
               />
-              <CredInput
-                label="Payment Date (YYYY-MM-DD)"
+              <DatePickerField
+                label="Payment Date"
                 requiredMark
                 value={payDate}
-                onChangeText={setPayDate}
+                onChange={setPayDate}
+                disabled={submitting}
               />
               <CredInput
                 label="Principal Component (₹, optional)"

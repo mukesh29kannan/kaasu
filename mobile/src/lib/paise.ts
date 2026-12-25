@@ -105,12 +105,9 @@ export function getIstHour(): number {
 }
 
 export function toISODateIST(date: Date = new Date()): string {
-  const utcMs = date.getTime() + date.getTimezoneOffset() * 60_000;
-  const ist = new Date(utcMs + 330 * 60_000);
-  const y = ist.getFullYear();
-  const m = String(ist.getMonth() + 1).padStart(2, '0');
-  const d = String(ist.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
+  // Shift the instant to IST, then read UTC calendar parts. Device DST and local
+  // timezone changes must not affect the date sent to the finance API.
+  return new Date(date.getTime() + 330 * 60_000).toISOString().slice(0, 10);
 }
 
 const MONTHS_SHORT = [

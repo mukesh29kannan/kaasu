@@ -5,8 +5,9 @@ import { useRouter } from 'expo-router';
 import { ChevronLeft } from 'lucide-react-native';
 import { useApp } from '@/context/AppContext';
 import { CredCard, EditorialHeading } from '@/components/CredUI';
+import { DatePickerField } from '@/components/DatePickerField';
 import { apiFetch } from '@/lib/api';
-import { formatPaise } from '@/lib/paise';
+import { formatPaise, toISODateIST } from '@/lib/paise';
 import {
   HOLDING_KINDS,
   HOLDING_LABELS,
@@ -229,7 +230,14 @@ export default function WealthScreen() {
             {input('units', 'Units (optional)')}
             {input('costRupees', 'Total cost INR (optional)')}
             {input('valueRupees', 'Total value INR (optional)')}
-            {input('asOf', 'Valuation date YYYY-MM-DD')}
+            <DatePickerField
+              label="Valuation date"
+              requiredMark={!!draft.valueRupees.trim()}
+              value={draft.asOf}
+              onChange={(asOf) => setDraft((d) => (d ? { ...d, asOf } : null))}
+              maxDate={toISODateIST()}
+              disabled={busy}
+            />
             <Text style={{ color: colors.inkSecondary }}>
               Do not enter full account numbers. Enter total values, not unit prices.
             </Text>

@@ -23,6 +23,7 @@ import {
   toISODateIST,
 } from '@/lib/paise';
 import { CredInput, EditorialHeading, Kicker, NeoPopButton } from '@/components/CredUI';
+import { DatePickerField, DayOfMonthPickerField } from '@/components/DatePickerField';
 import { FONTS } from '@/theme/tokens';
 import type {
   AccountDTO,
@@ -850,12 +851,13 @@ export function QuickActionModals() {
                   onChangeText={setDesc}
                 />
 
-                <CredInput
-                  label="Date (YYYY-MM-DD)"
+                <DatePickerField
+                  label="Date"
                   monoTag="IST"
                   requiredMark
                   value={date}
-                  onChangeText={setDate}
+                  onChange={setDate}
+                  disabled={submitting}
                 />
 
                 <PickerChips
@@ -935,38 +937,9 @@ export function QuickActionModals() {
                   value={accOpening}
                   onChangeText={setAccOpening}
                 />
-                <View style={{ flexDirection: 'row', gap: 10 }}>
-                  <View style={{ flex: 1 }}>
-                    <CredInput
-                      label="Last 4"
-                      keyboardType="number-pad"
-                      maxLength={4}
-                      placeholder="4821"
-                      value={accLast4}
-                      onChangeText={setAccLast4}
-                    />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <CredInput
-                      label="Stmt Day"
-                      keyboardType="number-pad"
-                      maxLength={2}
-                      placeholder="15"
-                      value={cardBillingDay}
-                      onChangeText={setCardBillingDay}
-                    />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <CredInput
-                      label="Due Day"
-                      keyboardType="number-pad"
-                      maxLength={2}
-                      placeholder="5"
-                      value={cardDueDay}
-                      onChangeText={setCardDueDay}
-                    />
-                  </View>
-                </View>
+                <CredInput label="Last 4" keyboardType="number-pad" maxLength={4} placeholder="4821" value={accLast4} onChangeText={setAccLast4} />
+                <DayOfMonthPickerField label="Statement day (optional)" value={cardBillingDay} onChange={setCardBillingDay} disabled={submitting} />
+                <DayOfMonthPickerField label="Due day (optional)" value={cardDueDay} onChange={setCardDueDay} disabled={submitting} />
                 <NeoPopButton
                   title="Add Credit Card"
                   onPress={() => submitAccount(true)}
@@ -1036,11 +1009,13 @@ export function QuickActionModals() {
                     value={amount}
                     onChangeText={setAmount}
                   />
-                  <CredInput
-                    label="Payment Date (YYYY-MM-DD)"
+                  <DatePickerField
+                    label="Payment Date"
                     monoTag="IST"
+                    requiredMark
                     value={date}
-                    onChangeText={setDate}
+                    onChange={setDate}
+                    disabled={submitting}
                   />
                   <PickerChips
                     label="Pay From Bank / UPI"
@@ -1190,17 +1165,19 @@ export function QuickActionModals() {
                     value={accountId}
                     onChange={setAccountId}
                   />
-                  <CredInput
-                    label="Date (YYYY-MM-DD)"
+                  <DatePickerField
+                    label="Date"
                     monoTag="IST"
+                    requiredMark
                     value={date}
-                    onChangeText={setDate}
+                    onChange={setDate}
+                    disabled={submitting}
                   />
-                  <CredInput
+                  <DatePickerField
                     label="Expected Repayment Date (Optional)"
-                    placeholder="YYYY-MM-DD"
                     value={expectedDue}
-                    onChangeText={setExpectedDue}
+                    onChange={setExpectedDue}
+                    disabled={submitting}
                   />
                   <CredInput
                     label="Notes"
@@ -1254,11 +1231,13 @@ export function QuickActionModals() {
                     value={accountId}
                     onChange={setAccountId}
                   />
-                  <CredInput
-                    label="Date (YYYY-MM-DD)"
+                  <DatePickerField
+                    label="Date"
                     monoTag="IST"
+                    requiredMark
                     value={date}
-                    onChangeText={setDate}
+                    onChange={setDate}
+                    disabled={submitting}
                   />
                   <NeoPopButton
                     title="Record Repayment"
@@ -1312,12 +1291,12 @@ export function QuickActionModals() {
                     />
                   </View>
                 </View>
-                <CredInput label="Start Date (YYYY-MM-DD)" value={date} onChangeText={setDate} />
-                <CredInput
-                  label="First EMI Date (YYYY-MM-DD)"
-                  placeholder="2027-01-10"
+                <DatePickerField label="Start Date" requiredMark value={date} onChange={setDate} disabled={submitting} />
+                <DatePickerField
+                  label="First EMI Date (Optional)"
                   value={loanFirstEmi}
-                  onChangeText={setLoanFirstEmi}
+                  onChange={setLoanFirstEmi}
+                  disabled={submitting}
                 />
                 <NeoPopButton title="Create Loan" onPress={submitLoan} loading={submitting} />
               </>
